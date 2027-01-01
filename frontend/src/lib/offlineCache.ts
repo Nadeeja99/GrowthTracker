@@ -12,7 +12,7 @@ const USER_KEY = 'growthtracker-offline-user';
 const SAVE_DELAY_MS = 1000;
 const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 // Bump when the shape of cached data changes.
-const FORMAT = '1';
+const FORMAT = '2';
 
 const SAVED_QUERIES: string[] = [queryKeys.goals, queryKeys.tasks, queryKeys.schedules, queryKeys.habits].map(key => key[0]);
 

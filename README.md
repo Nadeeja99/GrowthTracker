@@ -36,10 +36,10 @@ A full-stack planner with goals, time blocks, tasks, habits, a focus timer and a
   - Row Level Security on every table
   - you own your data: password reset by email, a full JSON export, and account deletion
 - **Tested end to end:**
-  - 347 API integration tests against real Postgres, including the real OpenAI SDK against a local fake of its streaming protocol
-  - 181 unit tests
+  - 354 API integration tests against real Postgres, including the real OpenAI SDK against a local fake of its streaming protocol
+  - 191 unit tests
   - 39 Python tests for the two models, including running both analysis notebooks
-  - 61 Playwright journeys with axe-core accessibility checks, including the emailed password-reset link and using the app with the network cut
+  - 62 Playwright journeys with axe-core accessibility checks, including the emailed password-reset link and using the app with the network cut
   - CI runs all of it on every push, and Vercel deploys only after CI passes
 - **Accessible and fast:**
   - Lighthouse 100 for accessibility and best practices on every page, 92–96 for performance
@@ -84,7 +84,9 @@ Five areas, one loop: **plan** the week, **do** the day, **review** it, and **le
 - Weekly hours and streaks are derived from completed blocks and focus sessions (focus inside a planned block replaces the block's planned time, so nothing is counted twice)
 
 ### Habits
-- Daily, weekly or monthly habits with a target count, one-tap completion, streaks and a 30-day heatmap
+- Daily habits on every day or **chosen weekdays** (Mon/Wed/Fri, Mon–Fri…), or a number of times a week or month on any days
+- One-tap completion, a 30-day heatmap, and streaks that step over planned rest days; weekly and monthly habits count weeks and months that reached the target
+- Optionally **linked to a goal**, whose card then shows how well each habit was kept this week
 
 ### Insights
 - Server-computed summary for the selected range: focused time, task completion, habit consistency, average energy

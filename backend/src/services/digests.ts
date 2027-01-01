@@ -2,6 +2,7 @@
 // day, sent at the time they chose, in their own time zone.
 import { prisma } from '../config/database';
 import { addDays, dateKeyInZone, dateOnly, minutesIntoDayInZone, startOfDayInZone } from '../utils/dates';
+import { isPlannedOn } from '../utils/habits';
 import { logger } from '../utils/logger';
 import { PushMessage, sendToUser } from './push';
 import { clip } from './ai/data';
@@ -18,7 +19,7 @@ export interface DayOverview {
   blocks: Array<{ title: string; time: string }>;
   /** Open tasks due today or overdue. */
   tasksDue: number;
-  /** Daily habits not done yet today. */
+  /** Daily habits planned for today and not done yet. */
   habitsLeft: string[];
   reviewed: boolean;
 }
@@ -71,7 +72,7 @@ async function dayOverview(userId: string, timezone: string, now: Date): Promise
     }),
     prisma.habit.findMany({
       where: { userId, frequency: 'DAILY', completions: { none: { date: today } } },
-      select: { name: true },
+      select: { name: true, daysOfWeek: true },
       orderBy: { createdAt: 'asc' },
     }),
     prisma.reflection.findFirst({ where: { userId, date: today }, select: { id: true } }),
@@ -80,7 +81,7 @@ async function dayOverview(userId: string, timezone: string, now: Date): Promise
   return {
     blocks: blocks.map(b => ({ title: b.title, time: time.format(b.startTime) })),
     tasksDue,
-    habitsLeft: habits.map(h => h.name),
+    habitsLeft: habits.filter(h => isPlannedOn(h.daysOfWeek, todayKey)).map(h => h.name),
     reviewed: !!reflection,
   };
 }

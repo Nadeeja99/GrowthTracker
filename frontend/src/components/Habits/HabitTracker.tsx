@@ -2,16 +2,18 @@
 
 import React, { useState } from 'react';
 import { Plus, CheckCircle2, Circle, Flame, Edit, Trash2, Repeat, ChevronDown, ChevronUp, BarChart2 } from 'lucide-react';
-import { Habit } from '@/types';
+import { Goal, Habit, HabitInput } from '@/types';
 import { cn } from '@/lib/utils';
 import { HabitForm } from './HabitForm';
 import { toDateKey } from '@/lib/dates';
+import { PERIOD, isForToday, isRestDay, periodProgress, scheduleLabel } from '@/lib/habitSchedule';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 interface HabitTrackerProps {
   habits: Habit[];
-  onCreateHabit: (data: { name: string; description?: string; frequency: string; targetCount: number }) => Promise<void>;
-  onUpdateHabit: (id: string, data: { name?: string; description?: string; frequency?: string; targetCount?: number }) => Promise<void>;
+  goals: Goal[];
+  onCreateHabit: (data: HabitInput) => Promise<void>;
+  onUpdateHabit: (id: string, data: Partial<HabitInput>) => Promise<void>;
   onDeleteHabit: (id: string) => Promise<void>;
   onCompleteHabit: (id: string, date: string) => Promise<void>;
   isMobile: boolean;
@@ -19,11 +21,13 @@ interface HabitTrackerProps {
 
 function HabitCard({
   habit,
+  goal,
   onEdit,
   onDelete,
   onComplete,
 }: {
   habit: Habit;
+  goal?: Goal;
   onEdit: (h: Habit) => void;
   onDelete: (id: string) => void;
   onComplete: (id: string) => void;
@@ -37,6 +41,7 @@ function HabitCard({
     return toDateKey(d);
   });
 
+  const resting = isRestDay(habit, today) && !habit.completedToday;
   const completedDates = new Set(habit.completions.map(c => c.date.split('T')[0]));
 
   const frequencyColor = {
@@ -68,23 +73,33 @@ function HabitCard({
               <h2 className={cn('font-semibold text-gray-900 dark:text-white', habit.completedToday && 'line-through text-gray-500 dark:text-gray-400')}>
                 {habit.name}
               </h2>
-              <span className={cn('px-2 py-0.5 rounded text-xs font-medium capitalize', frequencyColor)}>
-                {habit.frequency}
+              <span className={cn('px-2 py-0.5 rounded text-xs font-medium', frequencyColor)}>
+                {scheduleLabel(habit)}
               </span>
             </div>
             {habit.description && (
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5 truncate">{habit.description}</p>
             )}
-            <div className="flex items-center gap-4 mt-2">
+            <div className="flex items-center gap-x-4 gap-y-1 flex-wrap mt-2">
               {habit.streak > 0 && (
                 <div className="flex items-center gap-1 text-orange-700 dark:text-orange-400">
                   <Flame className="w-4 h-4" />
-                  <span className="text-sm font-semibold">{habit.streak} day streak</span>
+                  <span className="text-sm font-semibold">{habit.streak} {PERIOD[habit.frequency]} streak</span>
                 </div>
               )}
               <span className="text-xs text-gray-500 dark:text-gray-400">
                 {habit.totalCompletions} total completions
               </span>
+              {habit.frequency !== 'daily' && (
+                <span className="text-xs text-gray-500 dark:text-gray-400">{periodProgress(habit).label}</span>
+              )}
+              {resting && <span className="text-xs text-gray-500 dark:text-gray-400">Rest day</span>}
+              {goal && (
+                <span className="flex items-center gap-1.5 min-w-0 text-xs text-gray-500 dark:text-gray-400">
+                  <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: goal.color }} aria-hidden="true" />
+                  <span className="truncate">{goal.name}</span>
+                </span>
+              )}
             </div>
           </div>
 
@@ -123,15 +138,18 @@ function HabitCard({
             {last30Days.map(date => {
               const done = completedDates.has(date);
               const isToday = date === today;
+              const isRest = !done && isRestDay(habit, date);
               return (
                 <div
                   key={date}
-                  title={date}
+                  title={isRest ? `${date}: rest day` : date}
                   className={cn(
                     'w-6 h-6 rounded-sm flex-shrink-0',
                     done
                       ? 'bg-emerald-500'
-                      : 'bg-gray-200 dark:bg-gray-600',
+                      : isRest
+                        ? 'border border-dashed border-gray-300 dark:border-gray-600'
+                        : 'bg-gray-200 dark:bg-gray-600',
                     isToday && 'ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-gray-800'
                   )}
                 />
@@ -143,6 +161,9 @@ function HabitCard({
             <div className="flex items-center gap-1">
               <div className="w-3 h-3 rounded-sm bg-gray-200 dark:bg-gray-600" /> Less
               <div className="w-3 h-3 rounded-sm bg-emerald-500 ml-1" /> More
+              {habit.daysOfWeek.length > 0 && (
+                <><div className="w-3 h-3 rounded-sm border border-dashed border-gray-300 dark:border-gray-600 ml-2" /> Rest day</>
+              )}
             </div>
             <span>Today</span>
           </div>
@@ -154,6 +175,7 @@ function HabitCard({
 
 export function HabitTracker({
   habits,
+  goals,
   onCreateHabit,
   onUpdateHabit,
   onDeleteHabit,
@@ -167,12 +189,12 @@ export function HabitTracker({
 
   const today = toDateKey();
 
-  const handleCreate = async (data: { name: string; description?: string; frequency: string; targetCount: number }) => {
+  const handleCreate = async (data: HabitInput) => {
     await onCreateHabit(data);
     setShowForm(false);
   };
 
-  const handleUpdate = async (data: { name?: string; description?: string; frequency?: string; targetCount?: number }) => {
+  const handleUpdate = async (data: Partial<HabitInput>) => {
     if (editingHabit) {
       await onUpdateHabit(editingHabit.id, data);
       setEditingHabit(null);
@@ -187,8 +209,9 @@ export function HabitTracker({
   };
 
   const filteredHabits = filter === 'all' ? habits : habits.filter(h => h.frequency === filter);
-  const completedToday = habits.filter(h => h.completedToday).length;
-  const totalToday = habits.filter(h => h.frequency === 'daily').length;
+  const todaysHabits = habits.filter(h => isForToday(h));
+  const completedToday = todaysHabits.filter(h => h.completedToday).length;
+  const totalToday = todaysHabits.length;
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -254,6 +277,7 @@ export function HabitTracker({
           <HabitCard
             key={habit.id}
             habit={habit}
+            goal={goals.find(g => g.id === habit.goalId)}
             onEdit={h => setEditingHabit(h)}
             onDelete={handleDelete}
             onComplete={id => onCompleteHabit(id, today)}
@@ -286,6 +310,7 @@ export function HabitTracker({
         <HabitForm
           key={editingHabit?.id ?? 'new'}
           habit={editingHabit}
+          goals={goals}
           onSubmit={editingHabit ? handleUpdate : handleCreate}
           onCancel={() => { setShowForm(false); setEditingHabit(null); }}
         />

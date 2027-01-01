@@ -4,6 +4,8 @@ import { authenticate, AuthRequest } from '../middleware/auth-simple';
 import { createHabitSchema, updateHabitSchema, createHabitCompletionSchema, paginationSchema } from '../utils/validation';
 import { logger } from '../utils/logger';
 import { addDays, dateKeyInZone, dateOnly } from '../utils/dates';
+import { assertGoalOwned } from '../utils/ownership';
+import { relationUpdate } from '../utils/prismaRelations';
 
 // Enough history for streaks and the heatmap without unbounded payloads.
 const COMPLETION_HISTORY_DAYS = 366;
@@ -18,15 +20,20 @@ router.post('/', async (req: AuthRequest, res) => {
   const validatedData = createHabitSchema.parse(req.body);
   const userId = req.user!.id;
 
+  if (validatedData.goalId) await assertGoalOwned(userId, validatedData.goalId);
+
   const habit = await prisma.habit.create({
     data: {
       name: validatedData.name,
       description: validatedData.description,
       frequency: validatedData.frequency,
       targetCount: validatedData.targetCount,
+      // Chosen days only mean something for a daily habit.
+      daysOfWeek: validatedData.frequency === 'DAILY' ? validatedData.daysOfWeek : [],
       user: {
         connect: { id: userId }
       },
+      goal: validatedData.goalId ? { connect: { id: validatedData.goalId } } : undefined,
     }
   });
 
@@ -122,9 +129,16 @@ router.put('/:id', async (req: AuthRequest, res) => {
     });
   }
 
+  const { goalId, daysOfWeek, ...fields } = validatedData;
+  if (goalId) await assertGoalOwned(userId, goalId);
+
   const updatedHabit = await prisma.habit.update({
     where: { id },
-    data: validatedData
+    data: {
+      ...fields,
+      daysOfWeek: (fields.frequency ?? habit.frequency) === 'DAILY' ? daysOfWeek : [],
+      goal: relationUpdate(goalId),
+    }
   });
 
   logger.info('Habit updated', { habitId: id, userId });

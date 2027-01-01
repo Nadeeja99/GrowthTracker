@@ -62,8 +62,9 @@ export function useGoalMutations() {
     mutationFn: (id: string) => apiClient.deleteGoal(id),
     onSuccess: (_res, id) => {
       queryClient.setQueryData<Goal[]>(queryKeys.goals, old => old?.filter(g => g.id !== id));
-      // Linked tasks and blocks are kept but unlinked server-side; refetch them.
+      // Linked tasks, habits and blocks are kept but unlinked server-side; refetch them.
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      queryClient.invalidateQueries({ queryKey: queryKeys.habits });
       queryClient.invalidateQueries({ queryKey: queryKeys.schedules });
     },
   });

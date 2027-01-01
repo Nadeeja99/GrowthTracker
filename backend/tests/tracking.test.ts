@@ -37,6 +37,69 @@ describe('habits', () => {
     const [listed] = (await request(app).get('/api/habits').set(auth(token))).body.data.habits;
     expect(listed.completions).toHaveLength(1);
     expect(listed.completions[0].date.startsWith(today())).toBe(true);
+    expect(listed).toMatchObject({ daysOfWeek: [], goalId: null });
+  });
+
+  describe('planned days and goal link', () => {
+    let mine: string;
+    let userId: string;
+    const create = (body: object) => request(app).post('/api/habits').set(auth(mine)).send({ name: 'Gym', frequency: 'DAILY', ...body });
+    const update = (id: string, body: object) => request(app).put(`/api/habits/${id}`).set(auth(mine)).send(body);
+    const createGoal = async (owner: string) =>
+      (await request(app).post('/api/goals').set(auth(owner)).send({ title: 'Get fit' })).body.data.goal.id as string;
+
+    beforeAll(async () => {
+      const registered = await registerUser(app, { timezone: TZ });
+      mine = registered.token;
+      userId = registered.user.id;
+    });
+
+    it('stores the days tidily, and treats all seven as every day', async () => {
+      expect((await create({ daysOfWeek: [5, 1, 3, 1] })).body.data.habit.daysOfWeek).toEqual([1, 3, 5]);
+      expect((await create({ daysOfWeek: [0, 1, 2, 3, 4, 5, 6] })).body.data.habit.daysOfWeek).toEqual([]);
+      expect((await create({ daysOfWeek: [7] })).status).toBe(400);
+      expect((await create({ frequency: 'WEEKLY', daysOfWeek: [1] })).body.data.habit.daysOfWeek).toEqual([]);
+    });
+
+    it('keeps the days on unrelated edits and drops them when the habit stops being daily', async () => {
+      const { id } = (await create({ daysOfWeek: [2, 4] })).body.data.habit;
+      expect((await update(id, { name: 'Strength' })).body.data.habit).toMatchObject({ name: 'Strength', daysOfWeek: [2, 4] });
+      expect((await update(id, { frequency: 'WEEKLY', targetCount: 3 })).body.data.habit).toMatchObject({ daysOfWeek: [], targetCount: 3 });
+    });
+
+    it('links, unlinks, and survives the goal being deleted', async () => {
+      const goalId = await createGoal(mine);
+      const { id } = (await create({ goalId })).body.data.habit;
+      expect((await update(id, { name: 'Gym' })).body.data.habit.goalId).toBe(goalId);
+      expect((await update(id, { goalId: null })).body.data.habit.goalId).toBeNull();
+      await update(id, { goalId });
+      await request(app).delete(`/api/goals/${goalId}`).set(auth(mine));
+      expect((await prisma.habit.findUniqueOrThrow({ where: { id } })).goalId).toBeNull();
+    });
+
+    it('refuses another user\'s goal', async () => {
+      const theirs = await createGoal(token);
+      expect((await create({ goalId: theirs })).status).toBe(404);
+      const { id } = (await create({})).body.data.habit;
+      expect((await update(id, { goalId: theirs })).status).toBe(404);
+    });
+
+    it('leaves rest days out of habit consistency', async () => {
+      await prisma.habit.deleteMany({ where: { userId } });
+      // Monday 5 to Sunday 18 October 2026, planned Mon/Wed/Fri: 6 days, 3 done.
+      const habit = await prisma.habit.create({
+        data: { userId, name: 'Gym', frequency: 'DAILY', daysOfWeek: [1, 3, 5], createdAt: new Date('2026-10-01T00:00:00Z') },
+      });
+      await prisma.habitCompletion.createMany({
+        data: ['2026-10-05', '2026-10-07', '2026-10-09'].map(date => ({ habitId: habit.id, date: new Date(date) })),
+      });
+      const rate = async (from: string, to: string) =>
+        (await request(app).get(`/api/analytics/overview?startDate=${from}&endDate=${to}`).set(auth(mine))).body.data.analytics.habits.completionRate;
+      expect(await rate('2026-10-05', '2026-10-18')).toBe(50);
+      expect(await rate('2026-10-05', '2026-10-11')).toBe(100);
+      // A range with only rest days has nothing to miss (and no divide by zero).
+      expect(await rate('2026-10-10', '2026-10-11')).toBe(0);
+    });
   });
 });
 

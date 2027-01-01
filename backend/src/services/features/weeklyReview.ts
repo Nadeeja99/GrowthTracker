@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { HttpError } from '../../utils/httpError';
 import { addDays, dateKeyInZone, dateOnly, startOfDayInZone } from '../../utils/dates';
+import { habitPlan } from '../../utils/habits';
 import { clip, dataBlock, goalTimeMs, hours } from '../ai/data';
 import { assertAiReady } from '../ai/request';
 import { generateStructured } from '../ai/structured';
@@ -86,6 +87,7 @@ Review the user's week from the data: what went well, what slipped, and patterns
 - Be specific: name goals, days and numbers. Never invent data; leave a list empty rather than guess.
 - Patterns must connect two things in the data (e.g. energy scores and skipped blocks, or weekdays and focus time), with the evidence. With fewer than 3 daily reviews, only note patterns that are very clear.
 - Priorities are for next week, concrete enough to become tasks, and tied to goals that are behind target where possible. Use goal ids exactly as given.
+- A habit with "plannedDays" is only meant for those days; the other days are planned rest, not misses.
 - Tone: supportive and honest, like a good coach. Plain sentences, no emoji.
 - The week may still be in progress ("daysSoFar" < 7); judge it fairly.`;
 
@@ -163,7 +165,12 @@ export async function buildWeekData(user: User, weekStart: string, now = new Dat
     days,
     tasksCompleted: tasksDone.slice(0, 10).map(t => clip(t.title, 80)),
     overdueTasks: overdue.map(t => clip(t.title, 80)),
-    habits: habits.map(h => ({ name: clip(h.name, 80), frequency: h.frequency, daysDone: h.completions.length })),
+    habits: habits.map(h => ({
+      name: clip(h.name, 80),
+      ...habitPlan(h),
+      goal: clip(goals.find(g => g.id === h.goalId)?.title, 100),
+      daysDone: h.completions.length,
+    })),
   };
   const hasActivity = weekBlocks.length + weekFocus.length + tasksDone.length + reflections.length > 0;
   return { data, goalIds: new Set(goals.map(g => g.id)), hasActivity };

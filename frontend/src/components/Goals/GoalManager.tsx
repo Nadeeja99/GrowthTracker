@@ -2,16 +2,18 @@
 
 import React, { useState } from 'react';
 import { Plus, Edit2, Trash2, Target, Flame, Clock, TrendingUp } from 'lucide-react';
-import { Goal, GoalInput } from '@/types';
+import { Goal, GoalInput, Habit } from '@/types';
 import { getProgressPercentage, getCategoryBadgeColor } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { MobileDrawer } from '@/components/ui/MobileDrawer';
 import { MilestoneList } from './MilestoneList';
+import { GoalHabits } from './GoalHabits';
 import { submitOnModEnter } from '@/lib/forms';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 interface GoalManagerProps {
   goals: Goal[];
+  habits: Habit[];
   onCreateGoal: (goal: GoalInput) => Promise<void>;
   onUpdateGoal: (goalId: string, updates: Partial<GoalInput>) => Promise<void>;
   onDeleteGoal: (goalId: string) => Promise<void>;
@@ -23,7 +25,7 @@ interface GoalManagerProps {
 }
 
 export function GoalManager({
-  goals, onCreateGoal, onUpdateGoal, onDeleteGoal, onAddMilestone, onToggleMilestone, onDeleteMilestone, isMobile, isLoading = false,
+  goals, habits, onCreateGoal, onUpdateGoal, onDeleteGoal, onAddMilestone, onToggleMilestone, onDeleteMilestone, isMobile, isLoading = false,
 }: GoalManagerProps) {
   const confirm = useConfirm();
   const [isCreating, setIsCreating] = useState(false);
@@ -99,7 +101,7 @@ export function GoalManager({
     const goal = goals.find(g => g.id === goalId);
     if (await confirm({
       title: `Delete "${goal?.name ?? 'this goal'}"?`,
-      message: 'Its milestones are deleted. Linked tasks and time blocks are kept, just unlinked.',
+      message: 'Its milestones are deleted. Linked tasks, habits and time blocks are kept, just unlinked.',
     })) {
       try {
         await onDeleteGoal(goalId);
@@ -393,6 +395,8 @@ export function GoalManager({
                     <span>{Math.round(progressPercentage)}%</span>
                   </div>
                 </div>
+
+                <GoalHabits habits={habits.filter(h => h.goalId === goal.id)} />
 
                 <MilestoneList
                   goalId={goal.id}

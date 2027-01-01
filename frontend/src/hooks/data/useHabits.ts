@@ -1,13 +1,11 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Habit } from '@/types';
+import { Habit, HabitInput } from '@/types';
 import { apiClient } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { mapBackendHabitToFrontend } from '@/lib/habitMapper';
 import { withPendingHabits } from '@/lib/checkIns';
-
-type HabitInput = { name: string; description?: string; frequency: string; targetCount: number };
 
 export function useHabits() {
   return useQuery({

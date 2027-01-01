@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { WeeklyOverview } from './WeeklyOverview';
 import { GoalProgress } from './GoalProgress';
 import { toDateKey } from '@/lib/dates';
+import { isForToday } from '@/lib/habitSchedule';
 import { FocusTarget } from '@/contexts/FocusContext';
 import { CoachCard } from '@/components/Coach/CoachCard';
 import { SlipRiskNote } from '@/components/Schedule/SlipRiskNote';
@@ -87,7 +88,7 @@ export function TodayView({
     )
   ).slice(0, 5);
 
-  const dailyHabits = habits.filter(h => h.frequency === 'daily');
+  const dailyHabits = habits.filter(h => isForToday(h));
 
   const [reviewPerformance, setReviewPerformance] = useState(dailyRating?.performance ?? 0);
   const [reviewEnergy, setReviewEnergy] = useState(dailyRating?.energy ?? 0);

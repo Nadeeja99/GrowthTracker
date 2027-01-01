@@ -12,7 +12,7 @@ import type { Habit, ScheduleActivity, Task } from '@/types';
 
 const waiting = () => checkInStore.getSnapshot();
 const task = (id: string): Task => ({ id, title: id, status: 'todo', priority: 'medium', subtasks: [{ id: 's1', title: 'Sub', completed: false }], tags: [], createdAt: '2026-01-01' });
-const habit = (id: string): Habit => ({ id, name: id, frequency: 'daily', targetCount: 1, createdAt: '2026-01-01', completions: [], streak: 0, completedToday: false, totalCompletions: 0 });
+const habit = (id: string): Habit => ({ id, name: id, frequency: 'daily', targetCount: 1, daysOfWeek: [], createdAt: '2026-01-01', completions: [], streak: 0, completedToday: false, totalCompletions: 0 });
 const block = (id: string): ScheduleActivity => ({ id, title: id, startTime: '09:00', endTime: '10:00', date: '2026-11-08', status: 'pending' });
 const taskCheckIn = (id: string, status: Task['status'] = 'completed') => ({ kind: 'task' as const, id, status, at: '2026-11-08T10:00:00.000Z' });
 

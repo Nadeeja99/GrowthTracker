@@ -3,6 +3,7 @@ import { prisma } from '../config/database';
 import { authenticate, AuthRequest } from '../middleware/auth-simple';
 import { dateRangeSchema } from '../utils/validation';
 import { addDays, dateKeyInZone, dateOnly, daysBetween, resolveRange } from '../utils/dates';
+import { plannedDays } from '../utils/habits';
 
 const router = Router();
 
@@ -28,7 +29,7 @@ router.get('/overview', async (req: AuthRequest, res) => {
       _sum: { estimatedTime: true, actualTime: true },
     }),
     // Every habit counts, not only those created inside the range.
-    prisma.habit.findMany({ where: { userId }, select: { id: true, frequency: true, targetCount: true, createdAt: true } }),
+    prisma.habit.findMany({ where: { userId }, select: { id: true, frequency: true, targetCount: true, daysOfWeek: true, createdAt: true } }),
     prisma.habitCompletion.groupBy({
       by: ['habitId'],
       where: { habit: { userId }, date: { gte: dateOnly(range.startKey), lte: dateOnly(range.endKey) } },
@@ -63,10 +64,12 @@ router.get('/overview', async (req: AuthRequest, res) => {
     const activeFrom = createdKey > range.startKey ? createdKey : range.startKey;
     if (activeFrom > range.endKey) return [];
     const activeDays = daysBetween(activeFrom, range.endKey);
-    const periods = habit.frequency === 'DAILY' ? activeDays
+    // Planned rest days aren't expected, so they never count against the user.
+    const periods = habit.frequency === 'DAILY' ? plannedDays(habit.daysOfWeek, activeFrom, range.endKey)
       : habit.frequency === 'WEEKLY' ? Math.ceil(activeDays / 7)
       : Math.ceil(activeDays / 30);
     const expected = habit.frequency === 'DAILY' ? periods : periods * habit.targetCount;
+    if (!expected) return [];
     return [Math.min(1, (completionsById.get(habit.id) ?? 0) / expected)];
   });
   const habitCompletionRate = habitRates.length

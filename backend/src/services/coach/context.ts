@@ -3,6 +3,7 @@
 // and free text (titles, review notes) is clipped.
 import { prisma } from '../../config/database';
 import { addDays, dateKeyInZone, startOfDayInZone } from '../../utils/dates';
+import { habitPlan } from '../../utils/habits';
 import { clip, goalTimeMs, hours } from '../ai/data';
 
 const HISTORY_DAYS = 7;
@@ -117,7 +118,13 @@ export async function buildCoachContext(userId: string, timezone: string, now = 
     }),
     habits: habits.map(h => {
       const days = new Set(h.completions.map(c => c.date.toISOString().slice(0, 10)));
-      return { name: clip(h.name, 80), frequency: h.frequency, daysDoneLast7: days.size, doneToday: days.has(todayKey) };
+      return {
+        name: clip(h.name, 80),
+        ...habitPlan(h),
+        goal: h.goalId ? goalTitle.get(h.goalId) : undefined,
+        daysDoneLast7: days.size,
+        doneToday: days.has(todayKey),
+      };
     }),
     dailyReviews: reflections.map(r => ({
       date: r.date.toISOString().slice(0, 10),

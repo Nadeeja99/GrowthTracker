@@ -129,14 +129,21 @@ export interface HabitCompletion {
   habitId: string;
 }
 
+// Fields the user edits on a habit. A null goal unlinks it.
+export type HabitInput = Pick<Habit, 'name' | 'description' | 'frequency' | 'targetCount' | 'daysOfWeek'> & { goalId: string | null };
+
 export interface Habit {
   id: string;
   name: string;
   description?: string;
   frequency: 'daily' | 'weekly' | 'monthly';
   targetCount: number;
+  /** Weekdays a daily habit is planned for (0 = Sunday); empty means every day. */
+  daysOfWeek: number[];
+  goalId?: string;
   createdAt: string;
   completions: HabitCompletion[];
+  /** In days, or in weeks or months for a weekly or monthly habit. */
   streak: number;
   completedToday: boolean;
   totalCompletions: number;

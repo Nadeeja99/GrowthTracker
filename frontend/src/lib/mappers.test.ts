@@ -58,7 +58,7 @@ describe('goal stats', () => {
 
 describe('habit streaks', () => {
   const habit = (dates: string[]): BackendHabitWithCompletions => ({
-    id: 'h1', name: 'Read', frequency: 'DAILY', targetCount: 1, userId: 'u', createdAt: '', updatedAt: '',
+    id: 'h1', name: 'Read', frequency: 'DAILY', targetCount: 1, daysOfWeek: [], goalId: null, userId: 'u', createdAt: '', updatedAt: '',
     completions: dates.map((date, i) => ({ id: `c${i}`, date: `${date}T00:00:00.000Z`, count: 1, habitId: 'h1', createdAt: '' })),
   });
 
