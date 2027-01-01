@@ -1,21 +1,7 @@
 import { Habit, HabitCompletion } from '@/types';
-import { BackendHabitWithCompletions, BackendHabitCompletion } from '@/lib/api';
+import { BackendHabitWithCompletions } from '@/lib/api';
 import { toDateKey } from '@/lib/dates';
-
-// Consecutive days with a completion, ending today. A habit not done *yet*
-// today doesn't break the streak: it counts back from yesterday instead.
-export function computeStreak(completions: Array<Pick<BackendHabitCompletion, 'date'>>): number {
-  if (completions.length === 0) return 0;
-  const completedDates = new Set(completions.map(c => c.date.slice(0, 10)));
-  const check = new Date();
-  if (!completedDates.has(toDateKey(check))) check.setDate(check.getDate() - 1);
-  let streak = 0;
-  while (completedDates.has(toDateKey(check))) {
-    streak++;
-    check.setDate(check.getDate() - 1);
-  }
-  return streak;
-}
+import { computeStreak } from '@/lib/habitSchedule';
 
 export function mapBackendHabitToFrontend(backendHabit: BackendHabitWithCompletions): Habit {
   const today = toDateKey();
@@ -27,16 +13,20 @@ export function mapBackendHabitToFrontend(backendHabit: BackendHabitWithCompleti
     habitId: c.habitId,
   }));
   const completedToday = completions.some(c => c.date.split('T')[0] === today);
-  const streak = computeStreak(backendHabit.completions || []);
+  const schedule = {
+    frequency: backendHabit.frequency.toLowerCase() as Habit['frequency'],
+    targetCount: backendHabit.targetCount,
+    daysOfWeek: backendHabit.daysOfWeek ?? [],
+  };
   return {
+    ...schedule,
     id: backendHabit.id,
     name: backendHabit.name,
     description: backendHabit.description,
-    frequency: backendHabit.frequency.toLowerCase() as Habit['frequency'],
-    targetCount: backendHabit.targetCount,
+    goalId: backendHabit.goalId ?? undefined,
     createdAt: backendHabit.createdAt,
     completions,
-    streak,
+    streak: computeStreak(schedule, completions),
     completedToday,
     totalCompletions: backendHabit._count?.completions ?? completions.length,
   };

@@ -130,12 +130,17 @@ export async function seedDemo() {
   }
   await prisma.schedule.createMany({ data: blocks });
 
-  const readHabit = await prisma.habit.create({ data: { userId, name: 'Read 20 pages', frequency: 'DAILY' } });
+  const readHabit = await prisma.habit.create({ data: { userId, goalId: read.id, name: 'Read 20 pages', frequency: 'DAILY' } });
   const meditate = await prisma.habit.create({ data: { userId, name: 'Meditate', frequency: 'DAILY' } });
   await prisma.habit.create({ data: { userId, name: 'Weekly planning', frequency: 'WEEKLY' } });
+  // Planned for Monday, Wednesday and Friday, and kept on each of them.
+  const strength = await prisma.habit.create({
+    data: { userId, goalId: run.id, name: 'Strength training', frequency: 'DAILY', daysOfWeek: [1, 3, 5] },
+  });
   const completions = [];
   for (let d = -9; d <= 0; d++) {
     if (d !== -4) completions.push({ habitId: readHabit.id, date: dateOnly(day(d)) });
+    if (d < 0 && [1, 3, 5].includes(dateOnly(day(d)).getUTCDay())) completions.push({ habitId: strength.id, date: dateOnly(day(d)) });
     if (d < 0 && d % 3 !== 0) completions.push({ habitId: meditate.id, date: dateOnly(day(d)) });
   }
   await prisma.habitCompletion.createMany({ data: completions });

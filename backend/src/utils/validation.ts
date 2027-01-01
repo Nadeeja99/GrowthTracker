@@ -213,11 +213,19 @@ export const updateScheduleSchema = z.object({
   taskId: z.string().optional().nullable(),
 });
 
+// Weekdays a daily habit is planned for, 0 (Sunday) to 6. All seven is the same
+// as none chosen: every day.
+const daysOfWeekSchema = z.array(z.number().int().min(0).max(6)).max(7)
+  .transform(days => [...new Set(days)].sort())
+  .transform(days => (days.length === 7 ? [] : days));
+
 export const createHabitSchema = z.object({
   name: z.string().min(1).max(100),
   description: z.string().max(500).optional(),
   frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']),
   targetCount: z.number().min(1).default(1),
+  daysOfWeek: daysOfWeekSchema.default([]),
+  goalId: z.string().nullable().optional(),
 });
 
 export const updateHabitSchema = z.object({
@@ -225,6 +233,8 @@ export const updateHabitSchema = z.object({
   description: z.string().max(500).optional(),
   frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']).optional(),
   targetCount: z.number().min(1).optional(),
+  daysOfWeek: daysOfWeekSchema.optional(),
+  goalId: z.string().nullable().optional(),
 });
 
 export const createHabitCompletionSchema = z.object({

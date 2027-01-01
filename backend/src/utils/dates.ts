@@ -57,6 +57,11 @@ export function addDays(dateKey: string, days: number): string {
   return new Date(Date.UTC(year, month - 1, day) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
+/** The weekday of a calendar day, 0 (Sunday) to 6 (Saturday). */
+export function weekdayOf(dateKey: string): number {
+  return dateOnly(dateKey).getUTCDay();
+}
+
 /** Inclusive number of calendar days from `startKey` to `endKey`. */
 export function daysBetween(startKey: string, endKey: string): number {
   return Math.round((Date.parse(endKey) - Date.parse(startKey)) / DAY_MS) + 1;

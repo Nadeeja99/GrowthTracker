@@ -6,7 +6,7 @@
 // again before it syncs, the newest choice wins.
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, apiClient } from '@/lib/api';
-import { computeStreak } from '@/lib/habitMapper';
+import { computeStreak } from '@/lib/habitSchedule';
 import { queryKeys } from '@/lib/queryKeys';
 import { mapFrontendActivityUpdateToBackend } from '@/lib/scheduleMapper';
 import { mapFrontendTaskUpdateToBackend } from '@/lib/taskMapper';
@@ -119,7 +119,7 @@ export function withPendingHabits(habits: Habit[], pending = queue): Habit[] {
       ...current,
       completions,
       completedToday: current.completedToday || item.date === toDateKey(),
-      streak: computeStreak(completions),
+      streak: computeStreak(current, completions),
       totalCompletions: current.totalCompletions + 1,
     };
   }, habit));

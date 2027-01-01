@@ -76,3 +76,44 @@ test('deleting asks for confirmation; Escape cancels, Delete confirms', async ({
   await dialog.getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByText('Buy new running shoes')).toHaveCount(0)
 })
+
+test('a habit keeps to its chosen days and shows on the goal it supports', async ({ page }) => {
+  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+  const today = await page.evaluate(() => new Date().getDay())
+  const name = `Mobility ${Date.now()}`
+
+  // Planned for every day except today, and linked to a goal.
+  await page.goto('/habits')
+  await page.getByRole('button', { name: 'New habit' }).click()
+  const form = page.getByRole('dialog', { name: 'New Habit' })
+  await form.getByLabel('Habit name').fill(name)
+  await form.getByRole('button', { name: weekdays[today], exact: true }).click()
+  await expect(form.getByText('Other days are rest days')).toBeVisible()
+  await form.getByLabel('Goal (optional)').selectOption({ label: 'Half marathon' })
+  await form.getByRole('button', { name: 'Create Habit' }).click()
+  await expect(form).toHaveCount(0)
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page.getByText('Rest day', { exact: true }).first()).toBeVisible()
+
+  await page.goto('/goals')
+  await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText('0 of 6 this week')
+
+  // Today is a rest day, so it isn't asked for.
+  await page.goto('/today')
+  await expect(page.getByRole('button', { name: /Read 20 pages/ })).toBeVisible()
+  await expect(page.getByText(name)).toHaveCount(0)
+
+  // Weekly habits ask how many times a week instead of which days.
+  await page.goto('/habits')
+  await page.getByRole('button', { name: `Edit ${name}` }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit Habit' })
+  await edit.getByRole('button', { name: /^Weekly/ }).click()
+  await edit.getByLabel(/Target Count.*times per week/).fill('3')
+  await edit.getByRole('button', { name: 'Update Habit' }).click()
+  await expect(page.getByText('3× a week')).toBeVisible()
+  await expect(page.getByText('0 of 3 this week')).toBeVisible()
+
+  await page.getByRole('button', { name: `Delete ${name}` }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText(name)).toHaveCount(0)
+})

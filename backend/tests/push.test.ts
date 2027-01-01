@@ -284,6 +284,8 @@ describe('running digests', () => {
     const done = await prisma.habit.create({ data: { userId: user.id, name: 'Done', frequency: 'DAILY' } });
     await prisma.habit.create({ data: { userId: user.id, name: 'Left', frequency: 'DAILY' } });
     await prisma.habit.create({ data: { userId: user.id, name: 'Weekly', frequency: 'WEEKLY' } });
+    // 9 November 2026 is a Monday, so this one is resting.
+    await prisma.habit.create({ data: { userId: user.id, name: 'Resting', frequency: 'DAILY', daysOfWeek: [2, 4] } });
     await prisma.habitCompletion.create({ data: { habitId: done.id, date: new Date('2026-11-09') } });
 
     await runDigests(COLOMBO_EVENING);

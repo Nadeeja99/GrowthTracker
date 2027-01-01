@@ -198,6 +198,8 @@ export interface BackendHabit {
   description?: string;
   frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
   targetCount: number;
+  daysOfWeek: number[];
+  goalId: string | null;
   userId: string;
   createdAt: string;
   updatedAt: string;
@@ -611,11 +613,11 @@ class ApiClient {
   }
 
 
-  async createHabit(data: { name: string; description?: string; frequency: string; targetCount?: number }): Promise<ApiResponse<{ habit: BackendHabit }>> {
+  async createHabit(data: { name: string; description?: string; frequency: string; targetCount?: number; daysOfWeek?: number[]; goalId?: string | null }): Promise<ApiResponse<{ habit: BackendHabit }>> {
     return this.request('/habits', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateHabit(id: string, data: { name?: string; description?: string; frequency?: string; targetCount?: number }): Promise<ApiResponse<{ habit: BackendHabit }>> {
+  async updateHabit(id: string, data: { name?: string; description?: string; frequency?: string; targetCount?: number; daysOfWeek?: number[]; goalId?: string | null }): Promise<ApiResponse<{ habit: BackendHabit }>> {
     return this.request(`/habits/${id}`, { method: 'PUT', body: JSON.stringify(data) });
   }
 
