@@ -13,6 +13,7 @@ interface BackendSchedule {
   actualTimeSpent?: number;
   goalId?: string;
   taskId?: string;
+  seriesId?: string | null;
   createdAt: string;
   updatedAt: string;
   goal?: { id: string; title: string };
@@ -54,6 +55,7 @@ export function mapBackendScheduleToFrontend(schedule: BackendSchedule): Schedul
     status: STATUS_MAP[schedule.status] ?? 'pending',
     notes: schedule.notes,
     actualTimeSpent: schedule.actualTimeSpent,
+    seriesId: schedule.seriesId ?? undefined,
   };
 }
 

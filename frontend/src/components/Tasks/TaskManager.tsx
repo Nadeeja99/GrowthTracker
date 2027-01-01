@@ -1,19 +1,22 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { CheckSquare, Square, Plus, Search, Calendar, CalendarPlus, Flag, Edit, Trash2, MoreVertical, Timer } from 'lucide-react';
+import { CheckSquare, Square, Plus, Search, Calendar, CalendarPlus, Flag, Edit, Trash2, MoreVertical, Timer, Repeat, ChevronDown } from 'lucide-react';
 import { Task, Goal, SubTask } from '@/types';
 import { cn } from '@/lib/utils';
+import { daysUntil, dueLabel, parseDateKey } from '@/lib/dates';
 import { TaskForm } from './TaskForm';
 import { TaskDetails } from './TaskDetails';
-import { useConfirm } from '@/components/ui/ConfirmDialog';
+import { useAskScope, useConfirm } from '@/components/ui/ConfirmDialog';
+import { SeriesScope, changedFields, laterRepeats, upcomingTasks } from '@/lib/series';
 
 interface TaskManagerProps {
   goals: Goal[];
   tasks: Task[];
-  onCreateTask: (task: Omit<Task, 'id' | 'createdAt'>) => void;
-  onUpdateTask: (taskId: string, updates: Partial<Task>) => void;
-  onDeleteTask: (taskId: string) => void;
+  /** With due dates, it repeats: one task for each. */
+  onCreateTask: (task: Omit<Task, 'id' | 'createdAt'>, dueDates?: string[]) => void;
+  onUpdateTask: (taskId: string, updates: Partial<Task>, scope?: SeriesScope) => void;
+  onDeleteTask: (taskId: string, scope?: SeriesScope) => void;
   onUpdateSubTask: (taskId: string, subTaskId: string, updates: Partial<SubTask>) => void;
   /** Plan a time block for this task. */
   onScheduleTask?: (task: Task) => void;
@@ -37,6 +40,7 @@ export function TaskManager({
   isMobile
 }: TaskManagerProps) {
   const confirm = useConfirm();
+  const askScope = useAskScope();
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -85,6 +89,14 @@ export function TaskManager({
     return filtered;
   }, [tasks, statusFilter, priorityFilter, goalFilter, searchQuery, sortBy, sortOrder]);
 
+  // A long run of repeats would bury everything else, so each series shows
+  // what's due and the next one; the rest open from there.
+  const [openSeries, setOpenSeries] = useState<string[]>([]);
+  const { hidden, behind } = useMemo(() => laterRepeats(filteredAndSortedTasks), [filteredAndSortedTasks]);
+  const shownTasks = filteredAndSortedTasks.filter(t => !hidden.has(t.id) || openSeries.includes(t.seriesId!));
+  const toggleSeries = (seriesId: string) =>
+    setOpenSeries(open => (open.includes(seriesId) ? open.filter(id => id !== seriesId) : [...open, seriesId]));
+
   const handleCreateTask = () => {
     setEditingTask(null);
     setShowTaskForm(true);
@@ -95,11 +107,31 @@ export function TaskManager({
     setShowTaskForm(true);
   };
 
-  const handleTaskSubmit = (taskData: Omit<Task, 'id' | 'createdAt'>) => {
-    if (editingTask) {
+  const handleTaskSubmit = async (taskData: Omit<Task, 'id' | 'createdAt'>, dueDates?: string[]) => {
+    if (!editingTask) {
+      onCreateTask(taskData, dueDates);
+    } else if (!editingTask.seriesId) {
       onUpdateTask(editingTask.id, taskData);
     } else {
-      onCreateTask(taskData);
+      const changes = changedFields<Task>(editingTask, taskData);
+      // Ticking things off is about this one; anything else could be meant for the rest too.
+      const titles = (list: SubTask[]) => list.map(st => st.title).join('\n');
+      const shared = Object.keys(changes).some(key =>
+        key !== 'status' && (key !== 'subtasks' || titles(editingTask.subtasks) !== titles(taskData.subtasks)));
+      const upcoming = upcomingTasks(tasks, editingTask);
+      let scope: SeriesScope | null = 'one';
+      if (shared && upcoming) {
+        scope = await askScope({
+          title: 'This task repeats',
+          message: changes.dueDate
+            ? 'Upcoming ones would move by the same number of days. Finished ones stay as they are.'
+            : 'Finished ones stay as they are.',
+          verb: 'Change',
+          upcoming,
+        });
+        if (!scope) return; // the form stays open, with the edits in it
+      }
+      if (Object.keys(changes).length) onUpdateTask(editingTask.id, changes, scope);
     }
     setShowTaskForm(false);
     setEditingTask(null);
@@ -107,9 +139,13 @@ export function TaskManager({
 
   const handleDeleteTask = async (taskId: string) => {
     const task = tasks.find(t => t.id === taskId);
-    if (await confirm({ title: `Delete "${task?.title ?? 'this task'}"?`, message: 'Its subtasks are deleted too. This can’t be undone.' })) {
-      onDeleteTask(taskId);
-    }
+    const title = `Delete "${task?.title ?? 'this task'}"?`;
+    const message = 'Its subtasks are deleted too. This can’t be undone.';
+    const upcoming = task ? upcomingTasks(tasks, task) : 0;
+    const scope = upcoming
+      ? await askScope({ title, message, verb: 'Delete', upcoming, destructive: true })
+      : (await confirm({ title, message })) && 'one';
+    if (scope) onDeleteTask(taskId, scope);
   };
 
   const handleStatusChange = (taskId: string, status: Task['status']) => {
@@ -155,11 +191,7 @@ export function TaskManager({
   const getDueDateStatus = (dueDate?: string) => {
     if (!dueDate) return 'no-due-date';
     
-    const today = new Date();
-    const due = new Date(dueDate);
-    const diffTime = due.getTime() - today.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
+    const diffDays = daysUntil(dueDate);
     if (diffDays < 0) return 'overdue';
     if (diffDays === 0) return 'due-today';
     if (diffDays <= 2) return 'due-soon';
@@ -182,23 +214,8 @@ export function TaskManager({
     }
   };
 
-  const getDueDateText = (dueDate?: string) => {
-    if (!dueDate) return 'No due date';
-    
-    const status = getDueDateStatus(dueDate);
-    const due = new Date(dueDate);
-    
-    switch (status) {
-      case 'overdue':
-        return `Overdue by ${Math.abs(Math.ceil((due.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))} days`;
-      case 'due-today':
-        return 'Due today';
-      case 'due-soon':
-        return `Due in ${Math.ceil((due.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))} days`;
-      case 'due-later':
-        return due.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    }
-  };
+  const getDueDateText = (dueDate: string) =>
+    dueLabel(dueDate, parseDateKey(dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -342,7 +359,7 @@ export function TaskManager({
             )}
           </div>
         ) : (
-          filteredAndSortedTasks.map((task) => (
+          shownTasks.map((task) => (
             <div
               key={task.id}
               className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 md:p-5 hover:border-gray-300 dark:hover:border-gray-600 transition-colors"
@@ -411,6 +428,13 @@ export function TaskManager({
                       </div>
                     )}
 
+                    {task.seriesId && (
+                      <span className="flex items-center gap-1">
+                        <Repeat className="w-4 h-4" aria-hidden="true" />
+                        Repeats
+                      </span>
+                    )}
+
                     {/* Tags */}
                     {task.tags.length > 0 && (
                       <div className="flex items-center space-x-1">
@@ -419,6 +443,18 @@ export function TaskManager({
                       </div>
                     )}
                   </div>
+
+                  {behind.has(task.id) && (
+                    <button
+                      type="button"
+                      aria-expanded={openSeries.includes(task.seriesId!)}
+                      onClick={() => toggleSeries(task.seriesId!)}
+                      className="mb-3 flex items-center gap-1 text-sm whitespace-nowrap text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      <ChevronDown className={cn('w-4 h-4 transition-transform', openSeries.includes(task.seriesId!) && 'rotate-180')} aria-hidden="true" />
+                      {openSeries.includes(task.seriesId!) ? 'Show fewer' : `Show ${behind.get(task.id)} more`}
+                    </button>
+                  )}
 
                   {/* Sub-tasks */}
                   {task.subtasks.length > 0 && (
@@ -519,6 +555,7 @@ export function TaskManager({
           key={editingTask?.id ?? 'new'}
           goals={goals}
           task={editingTask}
+          upcoming={editingTask ? upcomingTasks(tasks, editingTask) : undefined}
           onSubmit={handleTaskSubmit}
           onCancel={() => {
             setShowTaskForm(false);
@@ -532,7 +569,7 @@ export function TaskManager({
       {selectedTask && (
         <TaskDetails
           task={selectedTask}
-          goal={goals.find(g => g.id === selectedTask.goalId)!}
+          goal={goals.find(g => g.id === selectedTask.goalId)}
           onClose={() => setSelectedTask(null)}
           onEdit={() => {
             setEditingTask(selectedTask);

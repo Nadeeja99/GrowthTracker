@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { signIn } from './helpers'
+import { expectNoViolations, signIn } from './helpers'
 
 test.beforeEach(async ({ page }) => signIn(page))
 
@@ -116,4 +116,87 @@ test('a habit keeps to its chosen days and shows on the goal it supports', async
   await page.getByRole('button', { name: `Delete ${name}` }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByText(name)).toHaveCount(0)
+})
+
+test('a repeating task stays tidy in the list, and can be changed or deleted together', async ({ page }) => {
+  const name = `Review budget ${Date.now()}`
+  const items = page.getByRole('heading', { name, exact: true })
+
+  await page.goto('/plan')
+  await page.getByRole('button', { name: 'Add Task' }).click()
+  const form = page.getByRole('dialog', { name: 'Create Task' })
+  await form.getByLabel('Task title').fill(name)
+  await form.getByLabel('Repeat this task').check()
+  await form.getByRole('button', { name: 'Every day' }).click()
+  await expectNoViolations(page)
+  await form.getByRole('button', { name: 'Create 28 Tasks' }).click()
+  await expect(page.getByText(`Added “${name}” 28 times`)).toBeVisible()
+
+  // Today's and the next one; the other 26 wait behind it.
+  await expect(items).toHaveCount(2)
+  await page.getByRole('button', { name: 'Show 26 more' }).click()
+  await expect(items).toHaveCount(28)
+  await page.getByRole('button', { name: 'Show fewer' }).click()
+
+  // Rename from the next one on: today's keeps its name.
+  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).last().click()
+  const edit = page.getByRole('dialog', { name: 'Edit Task' })
+  await expect(edit.getByText('Repeats · 26 more upcoming')).toBeVisible()
+  await edit.getByLabel('Task title').fill(`${name} v2`)
+  await edit.getByRole('button', { name: 'Update Task' }).click()
+  const ask = page.getByRole('alertdialog', { name: 'This task repeats' })
+  await expectNoViolations(page)
+  await ask.getByRole('button', { name: 'Change this and 26 upcoming' }).click()
+  await expect(items).toHaveCount(1)
+  await page.getByRole('button', { name: 'Show 26 more' }).click()
+  await expect(page.getByRole('heading', { name: `${name} v2` })).toHaveCount(27)
+
+  // On Today it's an ordinary task due today.
+  await page.goto('/today')
+  await expect(page.getByRole('button', { name: `Mark "${name}" as done` })).toBeVisible()
+
+  await page.goto('/plan')
+  await page.getByRole('button', { name: `Delete ${name}`, exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete this and 27 upcoming' }).click()
+  await expect(page.getByRole('heading', { name })).toHaveCount(0)
+})
+
+test('recurring time blocks: short ones show in the day view, and the set moves and goes together', async ({ page }) => {
+  const title = `Stretch ${Date.now()}`
+  await page.goto('/plan')
+  await page.getByRole('button', { name: 'Recurring time blocks' }).click()
+  const form = page.getByRole('dialog', { name: 'Recurring time blocks' })
+  await form.getByLabel('Activity title').fill(title)
+  await form.getByRole('button', { name: 'Every day' }).click()
+  await form.getByLabel('Start time').selectOption('21:00')
+  await form.getByLabel('End time').selectOption('21:30')
+  await form.getByRole('button', { name: 'Create 14 Sessions' }).click()
+  await expect(form).toHaveCount(0)
+
+  // Half an hour inside one hour used to be missing here.
+  await page.getByRole('tab', { name: 'Day' }).click()
+  const block = page.getByRole('heading', { name: title })
+  await expect(block).toBeVisible()
+  await expect(page.getByText('21:00 - 21:30')).toBeVisible()
+
+  await block.click()
+  const edit = page.getByRole('dialog', { name: 'Edit Activity' })
+  await expect(edit.getByText('Repeats · 13 more upcoming')).toBeVisible()
+  await edit.getByLabel('End time').selectOption('22:30')
+  await edit.getByRole('button', { name: 'Update' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Change this and 13 upcoming' }).click()
+  await expect(edit).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next day' }).click()
+  await expect(page.getByText('21:00 - 22:30').first()).toBeVisible()
+
+  await block.first().click()
+  await edit.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete this and 12 upcoming' }).click()
+  await expect(block).toHaveCount(0)
+  await page.getByRole('button', { name: 'Previous day' }).click()
+  await expect(block).toHaveCount(2) // 21:00 to 22:30 takes up two of the hours
+  await block.first().click()
+  await edit.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(block).toHaveCount(0)
 })

@@ -104,6 +104,8 @@ model Task {
   actualTime    Int?
   userId        String
   goalId        String?
+  /// Shared by everything created together as a repeating set.
+  seriesId      String?
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
@@ -117,6 +119,7 @@ model Task {
   @@index([userId, status])
   @@index([userId, createdAt])
   @@index([goalId])
+  @@index([seriesId])
   @@map("tasks")
 }
 
@@ -149,6 +152,8 @@ model Schedule {
   actualTimeSpent Int?
   goalId          String?
   taskId          String?
+  /// Shared by everything created together as a repeating set.
+  seriesId        String?
   userId          String
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
@@ -161,6 +166,7 @@ model Schedule {
   @@index([userId, startTime])
   @@index([goalId])
   @@index([taskId])
+  @@index([seriesId])
   @@map("schedules")
 }
 

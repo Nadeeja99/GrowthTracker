@@ -5,6 +5,8 @@ import { Task } from '@/types';
 import { apiClient, BackendTask } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { withPendingTasks } from '@/lib/checkIns';
+import { toast } from '@/lib/toast';
+import type { SeriesScope } from '@/lib/series';
 import { mapBackendTaskToFrontend, mapFrontendTaskToBackend, mapFrontendTaskUpdateToBackend } from '@/lib/taskMapper';
 
 export function useTasks() {
@@ -31,21 +33,41 @@ export function useTaskMutations() {
     onSuccess: res => putTask(res.data!.task, { prepend: true }),
   });
 
+  const refetch = () => queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+
+  // One ordinary task per due date.
+  const createRepeating = useMutation({
+    meta: { action: 'create the repeating task' },
+    mutationFn: ({ task, dueDates }: { task: Omit<Task, 'id' | 'createdAt'>; dueDates: string[] }) => {
+      const { title, description, priority, estimatedTime, goalId, tags, subtasks } = mapFrontendTaskToBackend(task);
+      return apiClient.createRepeatingTask({ title, description, priority, estimatedTime, goalId, tags, subtasks, dueDates });
+    },
+    onSuccess: (res, { task }) => {
+      const { count } = res.data!;
+      toast.success(count === 1 ? `Added “${task.title}”.` : `Added “${task.title}” ${count} times, each with its own due date.`);
+      return refetch();
+    },
+  });
+
   const update = useMutation({
     meta: { action: 'save the task' },
-    mutationFn: ({ id, updates }: { id: string; updates: Partial<Task> }) =>
-      apiClient.updateTask(id, mapFrontendTaskUpdateToBackend(updates)),
-    onSuccess: res => putTask(res.data!.task),
+    mutationFn: ({ id, updates, scope }: { id: string; updates: Partial<Task>; scope?: SeriesScope }) =>
+      apiClient.updateTask(id, mapFrontendTaskUpdateToBackend(updates), scope),
+    onSuccess: (res, { scope }) => {
+      putTask(res.data!.task);
+      if (scope === 'upcoming') return refetch();
+    },
   });
 
   const remove = useMutation({
     meta: { action: 'delete the task' },
-    mutationFn: (id: string) => apiClient.deleteTask(id),
-    onSuccess: (_res, id) => {
+    mutationFn: ({ id, scope }: { id: string; scope?: SeriesScope }) => apiClient.deleteTask(id, scope),
+    onSuccess: (_res, { id, scope }) => {
       queryClient.setQueryData<Task[]>(queryKeys.tasks, old => old?.filter(t => t.id !== id));
       queryClient.invalidateQueries({ queryKey: queryKeys.schedules }); // blocks lose their task link
+      if (scope === 'upcoming') return refetch();
     },
   });
 
-  return { create, update, remove };
+  return { create, createRepeating, update, remove };
 }

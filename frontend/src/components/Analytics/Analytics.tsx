@@ -75,9 +75,12 @@ export function Analytics({
       parseDateKey(activity.date) >= startDate && parseDateKey(activity.date) <= now
     );
 
-    const filteredTasks = tasks.filter(task => 
-      new Date(task.createdAt) >= startDate && new Date(task.createdAt) <= now
-    );
+    // Repeating tasks count from the day they're due, as on the server: adding
+    // a year of them today isn't a year of work left undone.
+    const filteredTasks = tasks.filter(task => {
+      const from = task.seriesId && task.dueDate ? parseDateKey(task.dueDate) : new Date(task.createdAt);
+      return from >= startDate && from <= now;
+    });
 
     const filteredRatings = dailyRatings.filter(rating => 
       parseDateKey(rating.date) >= startDate && parseDateKey(rating.date) <= now

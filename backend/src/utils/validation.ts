@@ -31,6 +31,11 @@ const isValidTimeZone = (tz: string) => {
 
 const timeZoneSchema = z.string().max(64).refine(isValidTimeZone, 'Invalid IANA time zone');
 const dateKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
+// Rejects days such as 2027-02-30, which the pattern alone lets through.
+const isRealDay = (key: string) => {
+  const date = new Date(`${key}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(key);
+};
 const prioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH']);
 
 // Task estimates: whole minutes (the column is an integer), at most a day.
@@ -151,6 +156,17 @@ export const createTaskSchema = z.object({
   subtasks: subtaskListSchema.optional(),
 });
 
+// A repeating task: one task per due date, otherwise identical.
+export const createRepeatingTaskSchema = createTaskSchema.omit({ dueDate: true, status: true }).extend({
+  dueDates: z.array(dateKeySchema.refine(isRealDay, 'No such date')).min(1).max(100).transform(dates => [...new Set(dates)].sort()),
+});
+
+// Whether a change to something repeating is for it alone, or also for the
+// unfinished ones after it.
+export const seriesScopeSchema = z.object({
+  scope: z.enum(['one', 'upcoming']).default('one'),
+});
+
 export const updateTaskSchema = z.object({
   title: z.string().min(1).max(100).optional(),
   description: z.string().max(500).nullable().optional(),
@@ -197,6 +213,8 @@ export const createScheduleSchema = z.object({
 // Recurring schedules create many blocks at once.
 export const bulkCreateSchedulesSchema = z.object({
   schedules: z.array(createScheduleSchema).min(1).max(200),
+  // True when they're one repeating block, rather than separate ones added together.
+  repeating: z.boolean().default(false),
 });
 
 export const updateScheduleSchema = z.object({

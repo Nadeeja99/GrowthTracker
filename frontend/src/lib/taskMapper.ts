@@ -42,6 +42,7 @@ export function mapBackendTaskToFrontend(backendTask: BackendTask): Task {
     tags: backendTask.tags?.map(t => t.name) ?? [],
     estimatedTime: backendTask.estimatedTime ?? undefined,
     actualTime: backendTask.actualTime ?? undefined,
+    seriesId: backendTask.seriesId ?? undefined,
   };
 }
 

@@ -29,18 +29,18 @@ export default function PlanPage() {
       goals={goals.data}
       tasks={tasks.data ?? []}
       activities={schedules.data ?? []}
-      onCreateTask={task => t.create.mutate(task)}
-      onUpdateTask={(id, updates) => {
+      onCreateTask={(task, dueDates) => (dueDates ? t.createRepeating.mutate({ task, dueDates }) : t.create.mutate(task))}
+      onUpdateTask={(id, updates, scope) => {
         const keys = Object.keys(updates);
         if (keys.length === 1 && updates.status) checkIn.task(id, updates.status);
-        else t.update.mutate({ id, updates });
+        else t.update.mutate({ id, updates, scope });
       }}
-      onDeleteTask={id => t.remove.mutate(id)}
+      onDeleteTask={(id, scope) => t.remove.mutate({ id, scope })}
       onUpdateSubTask={(taskId, subtaskId, updates) => checkIn.subtask(taskId, subtaskId, !!updates.completed)}
       onCreateActivity={activity => s.create.mutate(activity)}
       onCreateActivities={async list => { await s.createMany.mutateAsync(list); }}
-      onUpdateActivity={(id, updates) => s.update.mutate({ id, updates })}
-      onDeleteActivity={id => s.remove.mutate(id)}
+      onUpdateActivity={(id, updates, scope) => s.update.mutate({ id, updates, scope })}
+      onDeleteActivity={(id, scope) => s.remove.mutate({ id, scope })}
       onActivityStatusChange={checkIn.block}
       onStartFocus={focusOn}
       isMobile={isMobile}

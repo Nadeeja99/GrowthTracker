@@ -10,6 +10,7 @@ import {
   mapFrontendActivityUpdateToBackend,
 } from '@/lib/scheduleMapper';
 import { withPendingBlocks } from '@/lib/checkIns';
+import type { SeriesScope } from '@/lib/series';
 
 export type ActivityInput = Omit<ScheduleActivity, 'id' | 'taskTitle'>;
 
@@ -42,31 +43,37 @@ export function useScheduleMutations() {
     onSuccess: res => putActivity(res.data!.schedule),
   });
 
+  const refetch = () => queryClient.invalidateQueries({ queryKey: queryKeys.schedules });
+
   // Recurring schedules: one request for all blocks, then refetch.
   const createMany = useMutation({
     meta: { action: 'create the recurring blocks' },
-    mutationFn: (activities: ActivityInput[]) => apiClient.createSchedulesBulk(activities.map(mapFrontendActivityToBackend)),
+    mutationFn: (activities: ActivityInput[]) => apiClient.createSchedulesBulk(activities.map(mapFrontendActivityToBackend), { repeating: true }),
     onSuccess: () => {
       refreshRisks();
-      return queryClient.invalidateQueries({ queryKey: queryKeys.schedules });
+      return refetch();
     },
   });
 
   const update = useMutation({
     meta: { action: 'save the time block' },
-    mutationFn: ({ id, updates }: { id: string; updates: Partial<ScheduleActivity> }) => {
+    mutationFn: ({ id, updates, scope }: { id: string; updates: Partial<ScheduleActivity>; scope?: SeriesScope }) => {
       const current = queryClient.getQueryData<ScheduleActivity[]>(queryKeys.schedules)?.find(a => a.id === id);
-      return apiClient.updateSchedule(id, mapFrontendActivityUpdateToBackend(updates, current?.date));
+      return apiClient.updateSchedule(id, mapFrontendActivityUpdateToBackend(updates, current?.date), scope);
     },
-    onSuccess: res => putActivity(res.data!.schedule),
+    onSuccess: (res, { scope }) => {
+      putActivity(res.data!.schedule);
+      if (scope === 'upcoming') return refetch();
+    },
   });
 
   const remove = useMutation({
     meta: { action: 'delete the time block' },
-    mutationFn: (id: string) => apiClient.deleteSchedule(id),
-    onSuccess: (_res, id) => {
+    mutationFn: ({ id, scope }: { id: string; scope?: SeriesScope }) => apiClient.deleteSchedule(id, scope),
+    onSuccess: (_res, { id, scope }) => {
       refreshRisks();
       queryClient.setQueryData<ScheduleActivity[]>(queryKeys.schedules, old => old?.filter(a => a.id !== id));
+      if (scope === 'upcoming') return refetch();
     },
   });
 

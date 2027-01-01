@@ -5,8 +5,10 @@ import { X, Save, Calendar, Clock, CheckSquare, Trash2 } from 'lucide-react';
 import { Goal, ScheduleActivity, Task } from '@/types';
 import { cn } from '@/lib/utils';
 import { toDateKey } from '@/lib/dates';
+import { taskChoices } from '@/lib/series';
 import { submitOnModEnter } from '@/lib/forms';
 import { useDialog } from '@/hooks/useDialog';
+import { RepeatsNote } from '@/components/ui/RepeatsNote';
 
 interface ActivityFormProps {
   goals: Goal[];
@@ -18,6 +20,8 @@ interface ActivityFormProps {
   onCancel: () => void;
   /** Shown when editing an existing block. */
   onDelete?: () => void;
+  /** For a repeating block: how many come after it. */
+  upcoming?: number;
   isMobile: boolean;
 }
 
@@ -27,7 +31,7 @@ const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
   return `${hour.toString().padStart(2, '0')}:${minute}`;
 });
 
-export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, onCancel, onDelete, isMobile }: ActivityFormProps) {
+export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, onCancel, onDelete, upcoming, isMobile }: ActivityFormProps) {
   const dialogRef = useDialog<HTMLDivElement>(onCancel);
   // The form mounts fresh each time it opens, so props only seed initial state.
   const [formData, setFormData] = useState(() => activity
@@ -131,9 +135,12 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
               <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">
                 <Calendar className="w-4 h-4" />
               </div>
-              <h2 id="activity-form-title" className="text-xl font-semibold text-gray-900 dark:text-white">
-                {activity ? 'Edit Activity' : 'Add Activity'}
-              </h2>
+              <div>
+                <h2 id="activity-form-title" className="text-xl font-semibold text-gray-900 dark:text-white">
+                  {activity ? 'Edit Activity' : 'Add Activity'}
+                </h2>
+                {activity?.seriesId && <RepeatsNote upcoming={upcoming} />}
+              </div>
             </div>
             <button aria-label="Close" onClick={onCancel} className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
               <X className="w-5 h-5" />
@@ -194,9 +201,9 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 >
                   <option value="">No task linked</option>
-                  {availableTasks.map(task => (
+                  {taskChoices(availableTasks, formData.taskId).map(({ task, label }) => (
                     <option key={task.id} value={task.id}>
-                      {task.title}
+                      {label}
                       {task.priority === 'high' ? ' 🔴' : task.priority === 'medium' ? ' 🟡' : ' 🟢'}
                     </option>
                   ))}

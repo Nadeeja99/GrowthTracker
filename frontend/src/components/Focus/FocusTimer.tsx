@@ -6,6 +6,7 @@ import { FocusSession, Goal, Task } from '@/types';
 import { useFocus } from '@/contexts/FocusContext';
 import { toDateKey } from '@/lib/dates';
 import { cn } from '@/lib/utils';
+import { taskChoices } from '@/lib/series';
 
 interface FocusTimerProps {
   goals: Goal[];
@@ -203,8 +204,8 @@ export function FocusTimer({ goals, tasks, focusSessions }: FocusTimerProps) {
               className="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             >
               <option value="">No task selected</option>
-              {goalTasks.map(t => (
-                <option key={t.id} value={t.id}>{t.title}</option>
+              {taskChoices(goalTasks, selectedTaskId).map(({ task, label }) => (
+                <option key={task.id} value={task.id}>{label}</option>
               ))}
             </select>
           </div>

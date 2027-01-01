@@ -4,7 +4,7 @@ import React from 'react';
 import { X, Edit, Trash2, CheckSquare, Square, Calendar, Flag, Clock } from 'lucide-react';
 import { Task, Goal } from '@/types';
 import { cn } from '@/lib/utils';
-import { lengthLabel } from '@/lib/dates';
+import { daysUntil, dueLabel, lengthLabel, parseDateKey } from '@/lib/dates';
 import { useDialog } from '@/hooks/useDialog';
 
 /** "Estimated 1h · logged 1h 15m", or whichever half is known. */
@@ -16,7 +16,8 @@ function timeSummary(estimated?: number | null, logged?: number) {
 
 interface TaskDetailsProps {
   task: Task;
-  goal: Goal;
+  /** Absent for a task that isn't linked to one. */
+  goal?: Goal;
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -61,11 +62,7 @@ export function TaskDetails({
   const getDueDateStatus = (dueDate?: string) => {
     if (!dueDate) return 'no-due-date';
     
-    const today = new Date();
-    const due = new Date(dueDate);
-    const diffTime = due.getTime() - today.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
+    const diffDays = daysUntil(dueDate);
     if (diffDays < 0) return 'overdue';
     if (diffDays === 0) return 'due-today';
     if (diffDays <= 2) return 'due-soon';
@@ -88,28 +85,8 @@ export function TaskDetails({
     }
   };
 
-  const getDueDateText = (dueDate?: string) => {
-    if (!dueDate) return 'No due date';
-    
-    const status = getDueDateStatus(dueDate);
-    const due = new Date(dueDate);
-    
-    switch (status) {
-      case 'overdue':
-        return `Overdue by ${Math.abs(Math.ceil((due.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))} days`;
-      case 'due-today':
-        return 'Due today';
-      case 'due-soon':
-        return `Due in ${Math.ceil((due.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))} days`;
-      case 'due-later':
-        return due.toLocaleDateString('en-US', { 
-          weekday: 'long',
-          year: 'numeric', 
-          month: 'long', 
-          day: 'numeric' 
-        });
-    }
-  };
+  const getDueDateText = (dueDate: string) =>
+    dueLabel(dueDate, parseDateKey(dueDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }));
 
   const completedSubTasks = task.subtasks.filter(st => st.completed).length;
   const totalSubTasks = task.subtasks.length;
@@ -198,25 +175,27 @@ export function TaskDetails({
             )}
 
             {/* Goal Information */}
-            <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
-              <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-                Goal Area
-              </h4>
-              <div className="flex items-center space-x-3">
-                <div 
-                  className="w-4 h-4 rounded-full flex-shrink-0"
-                  style={{ backgroundColor: goal.color }}
-                />
-                <div>
-                  <div className="font-medium text-gray-900 dark:text-white">
-                    {goal.name}
-                  </div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">
-                    {goal.category} priority • {goal.targetHoursWeekly}h/week target
+            {goal && (
+              <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4">
+                <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+                  Goal Area
+                </h4>
+                <div className="flex items-center space-x-3">
+                  <div
+                    className="w-4 h-4 rounded-full flex-shrink-0"
+                    style={{ backgroundColor: goal.color }}
+                  />
+                  <div>
+                    <div className="font-medium text-gray-900 dark:text-white">
+                      {goal.name}
+                    </div>
+                    <div className="text-sm text-gray-500 dark:text-gray-400">
+                      {goal.category} priority • {goal.targetHoursWeekly}h/week target
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Due Date */}
             {task.dueDate && (
