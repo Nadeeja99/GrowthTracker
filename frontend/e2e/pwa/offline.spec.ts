@@ -273,16 +273,22 @@ test.describe('notifications', () => {
       })
     })
     await cdp.send('ServiceWorker.enable')
-    await cdp.send('ServiceWorker.deliverPushMessage', {
+    const push = {
       origin: new URL(page.url()).origin,
       registrationId: await registrationId,
       data: JSON.stringify({ title: 'Your day ahead', body: '2 time blocks, starting with AWS study at 07:00.', url: '/today', tag: 'digest-morning' }),
-    })
+    }
 
-    await expect.poll(() => page.evaluate(async () => {
-      const registration = await navigator.serviceWorker.ready
-      return (await registration.getNotifications()).map(n => `${n.title}: ${n.body}`)
-    })).toEqual(['Your day ahead: 2 time blocks, starting with AWS study at 07:00.'])
+    // The browser drops a push sent in the first few milliseconds after the
+    // worker starts, so send it until it shows. They share a tag, so a repeat
+    // replaces the notification instead of adding another.
+    await expect.poll(async () => {
+      await cdp.send('ServiceWorker.deliverPushMessage', push)
+      return page.evaluate(async () => {
+        const registration = await navigator.serviceWorker.ready
+        return (await registration.getNotifications()).map(n => `${n.title}: ${n.body}`)
+      })
+    }).toEqual(['Your day ahead: 2 time blocks, starting with AWS study at 07:00.'])
   })
 
   test('is unavailable on the shared demo account', async ({ page }) => {
