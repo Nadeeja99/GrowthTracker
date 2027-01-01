@@ -4,9 +4,11 @@ import React, { useState, useMemo } from 'react';
 import { X, Save, RotateCcw, Calendar, CheckSquare, ChevronRight } from 'lucide-react';
 import { Goal, ScheduleActivity, Task } from '@/types';
 import { cn } from '@/lib/utils';
-import { toDateKey } from '@/lib/dates';
+import { addDaysToKey, toDateKey } from '@/lib/dates';
+import { MAX_REPEATS, repeatDates, taskChoices } from '@/lib/series';
 import { submitOnModEnter } from '@/lib/forms';
 import { useDialog } from '@/hooks/useDialog';
+import { WeekdayPicker } from '@/components/ui/WeekdayPicker';
 
 interface RecurringScheduleFormProps {
   goals: Goal[];
@@ -22,44 +24,10 @@ const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
   return `${hour.toString().padStart(2, '0')}:${minute}`;
 });
 
-const DAYS = [
-  { key: 0, label: 'Sun', short: 'S' },
-  { key: 1, label: 'Mon', short: 'M' },
-  { key: 2, label: 'Tue', short: 'T' },
-  { key: 3, label: 'Wed', short: 'W' },
-  { key: 4, label: 'Thu', short: 'T' },
-  { key: 5, label: 'Fri', short: 'F' },
-  { key: 6, label: 'Sat', short: 'S' },
-] as const;
-
-function addDays(dateStr: string, n: number): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + n);
-  const pad = (x: number) => String(x).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function generateDates(startDate: string, endDate: string, selectedDays: number[]): string[] {
-  if (!startDate || !endDate || selectedDays.length === 0) return [];
-  const dates: string[] = [];
-  let current = startDate;
-  const limit = 366; // safety cap
-  let count = 0;
-  while (current <= endDate && count < limit) {
-    const dow = new Date(current + 'T00:00:00').getDay();
-    if (selectedDays.includes(dow)) {
-      dates.push(current);
-    }
-    current = addDays(current, 1);
-    count++;
-  }
-  return dates;
-}
-
 export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobile }: RecurringScheduleFormProps) {
   const dialogRef = useDialog<HTMLDivElement>(onCancel);
   const today = toDateKey();
-  const twoWeeksLater = addDays(today, 13);
+  const twoWeeksLater = addDaysToKey(today, 13);
 
   const [title, setTitle] = useState('');
   const [goalId, setGoalId] = useState(goals[0]?.id || '');
@@ -79,7 +47,7 @@ export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobi
   );
 
   const previewDates = useMemo(
-    () => generateDates(startDate, endDate, selectedDays),
+    () => repeatDates(startDate, endDate, selectedDays),
     [startDate, endDate, selectedDays]
   );
 
@@ -89,12 +57,6 @@ export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobi
     const h = (e.getTime() - s.getTime()) / (1000 * 60 * 60);
     return h > 0 ? `${h.toFixed(1)}h` : null;
   })();
-
-  const toggleDay = (day: number) => {
-    setSelectedDays(prev =>
-      prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort()
-    );
-  };
 
   const validate = () => {
     const e: Record<string, string> = {};
@@ -108,7 +70,8 @@ export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobi
       const e2 = new Date(`2000-01-01T${endTime}`);
       if (s >= e2) e.endTime = 'End time must be after start time';
     }
-    if (previewDates.length === 0) e.days = 'No dates match your selection';
+    if (selectedDays.length > 0 && previewDates.length === 0) e.days = 'No dates match your selection';
+    if (previewDates.length > MAX_REPEATS.blocks) e.endDate = `That’s ${previewDates.length} blocks. Choose ${MAX_REPEATS.blocks} or fewer.`;
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -145,8 +108,8 @@ export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobi
                 <RotateCcw className="w-4 h-4" />
               </div>
               <div>
-                <h2 id="recurring-form-title" className="text-xl font-semibold text-gray-900 dark:text-white">Recurring Schedule</h2>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Create multiple entries across a date range</p>
+                <h2 id="recurring-form-title" className="text-xl font-semibold text-gray-900 dark:text-white">Recurring time blocks</h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Book the same time on your calendar on several days</p>
               </div>
             </div>
             <button aria-label="Close" onClick={onCancel} className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
@@ -199,8 +162,8 @@ export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobi
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 >
                   <option value="">No task linked</option>
-                  {availableTasks.map(t => (
-                    <option key={t.id} value={t.id}>{t.title}</option>
+                  {taskChoices(availableTasks, taskId).map(({ task, label }) => (
+                    <option key={task.id} value={task.id}>{label}</option>
                   ))}
                 </select>
               </div>
@@ -234,34 +197,11 @@ export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobi
               </div>
             </div>
 
-            {/* Days of Week */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Repeat On</label>
-              <div className="flex gap-2">
-                {DAYS.map(day => (
-                  <button
-                    key={day.key}
-                    type="button"
-                    onClick={() => { toggleDay(day.key); setErrors(p => ({ ...p, days: '' })); }}
-                    className={cn(
-                      'flex-1 h-10 rounded-lg text-sm font-semibold transition-all border-2',
-                      selectedDays.includes(day.key)
-                        ? 'bg-blue-600 border-blue-600 text-white'
-                        : 'border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-blue-300'
-                    )}
-                    title={day.label}
-                  >
-                    {day.short}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-2 mt-1.5">
-                <button type="button" onClick={() => setSelectedDays([1, 2, 3, 4, 5])} className="text-xs text-blue-600 dark:text-blue-400 hover:underline">Weekdays</button>
-                <button type="button" onClick={() => setSelectedDays([0, 6])} className="text-xs text-blue-600 dark:text-blue-400 hover:underline">Weekends</button>
-                <button type="button" onClick={() => setSelectedDays([0, 1, 2, 3, 4, 5, 6])} className="text-xs text-blue-600 dark:text-blue-400 hover:underline">Every day</button>
-              </div>
-              {errors.days && <p className="text-red-600 dark:text-red-400 text-xs mt-1">{errors.days}</p>}
-            </div>
+            <WeekdayPicker
+              value={selectedDays}
+              onChange={days => { setSelectedDays(days); setErrors(p => ({ ...p, days: '' })); }}
+              error={errors.days}
+            />
 
             {/* Time */}
             <div>
@@ -292,6 +232,7 @@ export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobi
               {duration && (
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{duration} per session</p>
               )}
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">No fixed time? Add a task that repeats, or a habit, instead.</p>
             </div>
 
             {/* Notes */}

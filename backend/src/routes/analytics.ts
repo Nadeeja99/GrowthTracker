@@ -4,6 +4,7 @@ import { authenticate, AuthRequest } from '../middleware/auth-simple';
 import { dateRangeSchema } from '../utils/validation';
 import { addDays, dateKeyInZone, dateOnly, daysBetween, resolveRange } from '../utils/dates';
 import { plannedDays } from '../utils/habits';
+import { tasksInRange } from '../utils/series';
 
 const router = Router();
 
@@ -23,9 +24,9 @@ router.get('/overview', async (req: AuthRequest, res) => {
     // Goals are a current snapshot, not filtered by creation date.
     prisma.goal.groupBy({ by: ['status'], where: { userId }, _count: { _all: true } }),
     prisma.goal.aggregate({ where: { userId, status: 'ACTIVE' }, _avg: { progress: true } }),
-    prisma.task.groupBy({ by: ['status'], where: { userId, createdAt: createdInRange }, _count: { _all: true } }),
+    prisma.task.groupBy({ by: ['status'], where: { userId, ...tasksInRange(range) }, _count: { _all: true } }),
     prisma.task.aggregate({
-      where: { userId, createdAt: createdInRange },
+      where: { userId, ...tasksInRange(range) },
       _sum: { estimatedTime: true, actualTime: true },
     }),
     // Every habit counts, not only those created inside the range.
@@ -124,8 +125,8 @@ router.get('/weekly-trends', async (req: AuthRequest, res) => {
 
   const [tasks, completions] = await Promise.all([
     prisma.task.findMany({
-      where: { userId, createdAt: { gte: range.start, lt: range.endExclusive } },
-      select: { createdAt: true },
+      where: { userId, ...tasksInRange(range) },
+      select: { createdAt: true, seriesId: true, dueDate: true },
     }),
     prisma.habitCompletion.findMany({
       where: { habit: { userId }, date: { gte: dateOnly(range.startKey), lte: dateOnly(range.endKey) } },
@@ -142,7 +143,8 @@ router.get('/weekly-trends', async (req: AuthRequest, res) => {
   const weekIndex = (dateKey: string) => Math.floor((daysBetween(range.startKey, dateKey) - 1) / 7);
 
   for (const task of tasks) {
-    weeklyData[weekIndex(dateKeyInZone(task.createdAt, timezone))].tasks++;
+    const day = task.seriesId && task.dueDate ? task.dueDate.toISOString().slice(0, 10) : dateKeyInZone(task.createdAt, timezone);
+    weeklyData[weekIndex(day)].tasks++;
   }
   for (const completion of completions) {
     weeklyData[weekIndex(completion.date.toISOString().slice(0, 10))].habitCompletions++;
@@ -195,7 +197,7 @@ router.get('/time-allocation', async (req: AuthRequest, res) => {
     by: ['goalId'],
     where: {
       userId,
-      createdAt: { gte: range.start, lt: range.endExclusive },
+      ...tasksInRange(range),
       actualTime: { not: null },
     },
     _sum: { actualTime: true },

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { prisma } from '../../config/database';
 import { HttpError } from '../../utils/httpError';
 import { addDays, dateKeyInZone, startOfDayInZone, zonedTimeToInstant } from '../../utils/dates';
+import { firstOfEachSeries } from '../../utils/series';
 import { clip, dataBlock, goalTimeMs, hours } from '../ai/data';
 import { assertAiReady } from '../ai/request';
 import { generateStructured } from '../ai/structured';
@@ -164,9 +165,9 @@ export async function generateWeekPlan(user: User, weekStart: string, window: { 
     prisma.focusSession.findMany({ where: { userId: user.id, startedAt: { gte: start, lt: end } }, select: { goalId: true, scheduleId: true, durationSeconds: true } }),
     prisma.task.findMany({
       where: { userId: user.id, status: { in: ['PENDING', 'IN_PROGRESS'] } },
-      select: { title: true, dueDate: true, estimatedTime: true, goalId: true, priority: true, _count: { select: { subtasks: true } } },
+      select: { title: true, dueDate: true, estimatedTime: true, goalId: true, priority: true, seriesId: true, _count: { select: { subtasks: true } } },
       orderBy: { dueDate: 'asc' },
-      take: 15,
+      take: 500,
     }),
     prisma.reflection.findMany({
       where: { userId: user.id, date: { gte: new Date(`${addDays(todayKey, -14)}T00:00:00Z`) } },
@@ -202,7 +203,7 @@ export async function generateWeekPlan(user: User, weekStart: string, window: { 
     busy: active
       .filter(b => days.includes(dateKeyInZone(b.startTime, tz)))
       .map(b => ({ date: dateKeyInZone(b.startTime, tz), start: time.format(b.startTime), end: time.format(b.endTime), title: clip(b.title, 60) })),
-    openTasks: tasks.map(t => ({
+    openTasks: firstOfEachSeries(tasks).slice(0, 15).map(t => ({
       title: clip(t.title, 80),
       due: t.dueDate?.toISOString().slice(0, 10),
       estimateMinutes: t.estimatedTime ?? undefined,
@@ -211,6 +212,7 @@ export async function generateWeekPlan(user: User, weekStart: string, window: { 
           estimateMinutes: t.estimatedTime, priority: t.priority, subtasks: t._count.subtasks, hasDueDate: t.dueDate !== null, goalId: t.goalId,
         }, timed).predictedMinutes)
         : undefined,
+      repeats: t.seriesId ? true : undefined,
       goal: t.goalId ? goalTitle.get(t.goalId) : undefined,
     })),
     followThrough: followThrough(outcomes),

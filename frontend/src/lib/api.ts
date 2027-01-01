@@ -1,3 +1,5 @@
+import type { SeriesScope } from '@/lib/series';
+
 // Same-origin by default: /api is proxied to the API by next.config.js.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '/api';
 
@@ -14,6 +16,8 @@ export interface AnalyticsOverview {
   focus: { sessions: number; totalMinutes: number; completionRate: number };
   reflections: { days: number; averagePerformance: number | null; averageEnergy: number | null; averageMood: number | null };
 }
+
+const scopeQuery = (scope: SeriesScope) => (scope === 'upcoming' ? '?scope=upcoming' : '');
 
 export interface ScheduleWritePayload {
   title: string;
@@ -139,6 +143,7 @@ export interface BackendTask {
   estimatedTime?: number | null;
   actualTime?: number | null;
   goalId?: string;
+  seriesId?: string | null;
   createdAt: string;
   updatedAt: string;
   tags?: Array<{ name: string }>;
@@ -186,6 +191,7 @@ export interface BackendSchedule {
   actualTimeSpent?: number;
   goalId?: string;
   taskId?: string;
+  seriesId?: string | null;
   createdAt: string;
   updatedAt: string;
   goal?: { id: string; title: string };
@@ -530,8 +536,15 @@ class ApiClient {
   }
 
   // Tasks
+  // Every task, however many pages that takes: a few repeating ones add up.
   async getTasks(): Promise<ApiResponse<{ tasks: BackendTask[] }>> {
-    return this.request('/tasks?limit=500');
+    const page = (n: number) =>
+      this.request<{ tasks: BackendTask[]; pagination?: { pages: number } }>(`/tasks?limit=500&page=${n}`);
+    const first = await page(1);
+    const more = (first.data?.pagination?.pages ?? 1) - 1;
+    if (more < 1) return first;
+    const rest = await Promise.all(Array.from({ length: more }, (_, i) => page(i + 2)));
+    return { ...first, data: { tasks: [first, ...rest].flatMap(p => p.data?.tasks ?? []) } };
   }
 
   async createTask(taskData: {
@@ -548,6 +561,20 @@ class ApiClient {
     return this.request('/tasks', { method: 'POST', body: JSON.stringify(taskData) });
   }
 
+  /** One task per date (YYYY-MM-DD), otherwise the same. */
+  async createRepeatingTask(taskData: {
+    title: string;
+    description?: string;
+    priority?: string;
+    estimatedTime?: number;
+    goalId?: string;
+    tags?: string[];
+    subtasks?: SubtaskWritePayload[];
+    dueDates: string[];
+  }): Promise<ApiResponse<{ count: number }>> {
+    return this.request('/tasks/repeating', { method: 'POST', body: JSON.stringify(taskData) });
+  }
+
   async updateTask(id: string, taskData: {
     title?: string;
     description?: string;
@@ -560,16 +587,16 @@ class ApiClient {
     goalId?: string | null;
     tags?: string[];
     subtasks?: SubtaskWritePayload[];
-  }): Promise<ApiResponse<{ task: BackendTask }>> {
-    return this.request(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify(taskData) });
+  }, scope: SeriesScope = 'one'): Promise<ApiResponse<{ task: BackendTask }>> {
+    return this.request(`/tasks/${id}${scopeQuery(scope)}`, { method: 'PUT', body: JSON.stringify(taskData) });
   }
 
   async updateSubtask(taskId: string, subtaskId: string, data: { title?: string; completed?: boolean }): Promise<ApiResponse<{ subtask: BackendSubtask }>> {
     return this.request(`/tasks/${taskId}/subtasks/${subtaskId}`, { method: 'PATCH', body: JSON.stringify(data) });
   }
 
-  async deleteTask(id: string): Promise<ApiResponse> {
-    return this.request(`/tasks/${id}`, { method: 'DELETE' });
+  async deleteTask(id: string, scope: SeriesScope = 'one'): Promise<ApiResponse> {
+    return this.request(`/tasks/${id}${scopeQuery(scope)}`, { method: 'DELETE' });
   }
 
   // Schedules
@@ -585,8 +612,8 @@ class ApiClient {
     return this.request('/schedules', { method: 'POST', body: JSON.stringify(scheduleData) });
   }
 
-  async createSchedulesBulk(schedules: ScheduleWritePayload[]): Promise<ApiResponse<{ count: number }>> {
-    return this.request('/schedules/bulk', { method: 'POST', body: JSON.stringify({ schedules }) });
+  async createSchedulesBulk(schedules: ScheduleWritePayload[], { repeating = false } = {}): Promise<ApiResponse<{ count: number }>> {
+    return this.request('/schedules/bulk', { method: 'POST', body: JSON.stringify({ schedules, repeating }) });
   }
 
   async updateSchedule(id: string, scheduleData: {
@@ -598,12 +625,12 @@ class ApiClient {
     actualTimeSpent?: number;
     goalId?: string | null;
     taskId?: string | null;
-  }): Promise<ApiResponse<{ schedule: BackendSchedule }>> {
-    return this.request(`/schedules/${id}`, { method: 'PUT', body: JSON.stringify(scheduleData) });
+  }, scope: SeriesScope = 'one'): Promise<ApiResponse<{ schedule: BackendSchedule }>> {
+    return this.request(`/schedules/${id}${scopeQuery(scope)}`, { method: 'PUT', body: JSON.stringify(scheduleData) });
   }
 
-  async deleteSchedule(id: string): Promise<ApiResponse> {
-    return this.request(`/schedules/${id}`, { method: 'DELETE' });
+  async deleteSchedule(id: string, scope: SeriesScope = 'one'): Promise<ApiResponse> {
+    return this.request(`/schedules/${id}${scopeQuery(scope)}`, { method: 'DELETE' });
   }
 
   // Habits

@@ -4,6 +4,7 @@
 import { prisma } from '../../config/database';
 import { addDays, dateKeyInZone, startOfDayInZone } from '../../utils/dates';
 import { habitPlan } from '../../utils/habits';
+import { firstOfEachSeries } from '../../utils/series';
 import { clip, goalTimeMs, hours } from '../ai/data';
 
 const HISTORY_DAYS = 7;
@@ -43,8 +44,10 @@ export async function buildCoachContext(userId: string, timezone: string, now = 
     }),
     prisma.task.findMany({
       where: { userId, status: { in: ['PENDING', 'IN_PROGRESS'] } },
-      select: { title: true, priority: true, dueDate: true, estimatedTime: true, goalId: true, status: true },
-      take: 200,
+      select: { title: true, priority: true, dueDate: true, estimatedTime: true, goalId: true, status: true, seriesId: true },
+      // Soonest first, so a long run of repeats can't push out what's due.
+      orderBy: { dueDate: { sort: 'asc', nulls: 'last' } },
+      take: 500,
     }),
     prisma.habit.findMany({
       where: { userId },
@@ -67,10 +70,10 @@ export async function buildCoachContext(userId: string, timezone: string, now = 
   // Hours per goal over the last 7 days.
   const doneMs = goalTimeMs(past, focus);
 
-  const openTasks = tasks
+  const openTasks = firstOfEachSeries(tasks
     .sort((a, b) =>
       (a.dueDate?.getTime() ?? Infinity) - (b.dueDate?.getTime() ?? Infinity) ||
-      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority])
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]))
     .slice(0, MAX_TASKS);
 
   const snapshot = {
@@ -112,6 +115,7 @@ export async function buildCoachContext(userId: string, timezone: string, now = 
         due,
         overdue: due ? due < todayKey : undefined,
         inProgress: t.status === 'IN_PROGRESS' || undefined,
+        repeats: t.seriesId ? true : undefined,
         estimateMinutes: t.estimatedTime ?? undefined,
         goal: t.goalId ? goalTitle.get(t.goalId) : undefined,
       };

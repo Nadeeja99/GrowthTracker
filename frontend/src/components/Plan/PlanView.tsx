@@ -11,6 +11,8 @@ import { DailySchedule } from '@/components/Schedule/DailySchedule';
 import { ActivityForm } from '@/components/Schedule/ActivityForm';
 import { RecurringScheduleForm } from '@/components/Schedule/RecurringScheduleForm';
 import { TaskManager } from '@/components/Tasks/TaskManager';
+import { useAskScope, useConfirm } from '@/components/ui/ConfirmDialog';
+import { SeriesScope, changedFields, laterRepeats, upcomingBlocks } from '@/lib/series';
 import { PlanWeekButton } from '@/components/AI/PlanWeekDialog';
 
 type ActivityInput = Omit<ScheduleActivity, 'id' | 'taskTitle'>;
@@ -19,14 +21,15 @@ interface PlanViewProps {
   goals: Goal[];
   tasks: Task[];
   activities: ScheduleActivity[];
-  onCreateTask: (task: Omit<Task, 'id' | 'createdAt'>) => void;
-  onUpdateTask: (taskId: string, updates: Partial<Task>) => void;
-  onDeleteTask: (taskId: string) => void;
+  /** With due dates, it repeats: one task for each. */
+  onCreateTask: (task: Omit<Task, 'id' | 'createdAt'>, dueDates?: string[]) => void;
+  onUpdateTask: (taskId: string, updates: Partial<Task>, scope?: SeriesScope) => void;
+  onDeleteTask: (taskId: string, scope?: SeriesScope) => void;
   onUpdateSubTask: (taskId: string, subTaskId: string, updates: Partial<SubTask>) => void;
   onCreateActivity: (activity: ActivityInput) => void;
   onCreateActivities: (activities: ActivityInput[]) => Promise<void>;
-  onUpdateActivity: (activityId: string, updates: Partial<ScheduleActivity>) => void;
-  onDeleteActivity: (activityId: string) => void;
+  onUpdateActivity: (activityId: string, updates: Partial<ScheduleActivity>, scope?: SeriesScope) => void;
+  onDeleteActivity: (activityId: string, scope?: SeriesScope) => void;
   onActivityStatusChange: (activityId: string, status: ScheduleActivity['status']) => void;
   onStartFocus: (target: FocusTarget) => void;
   isMobile: boolean;
@@ -68,6 +71,11 @@ export function PlanView(props: PlanViewProps) {
   const [pane, setPane] = useState<'timeline' | 'tasks'>('timeline');
   const [modal, setModal] = useState<Modal>(null);
   const [recurringBusy, setRecurringBusy] = useState(false);
+  const confirm = useConfirm();
+  const askScope = useAskScope();
+
+  // Counted as the list shows them: later repeats wait behind the next one.
+  const openTasks = tasks.filter(t => t.status !== 'completed');
 
   const close = () => setModal(null);
   const editActivity = (activity: ScheduleActivity) => setModal({ type: 'activity', activity });
@@ -76,9 +84,44 @@ export function PlanView(props: PlanViewProps) {
     setModal({ type: 'activity', initialValues: { title: task.title, taskId: task.id, goalId: task.goalId, date: selectedDate } });
   };
 
-  const submitActivity = (data: ActivityInput) => {
-    if (modal?.type === 'activity' && modal.activity) props.onUpdateActivity(modal.activity.id, data);
-    else props.onCreateActivity(data);
+  const submitActivity = async (data: ActivityInput) => {
+    const block = modal?.type === 'activity' ? modal.activity : undefined;
+    if (!block) {
+      props.onCreateActivity(data);
+      close();
+      return;
+    }
+    const { date, startTime, endTime, ...changes } = changedFields<ScheduleActivity>(block, data);
+    const moved = date !== undefined || startTime !== undefined || endTime !== undefined;
+    // A time means nothing without its day, so the three are sent together.
+    const updates = { ...changes, ...(moved && { date: data.date, startTime: data.startTime, endTime: data.endTime }) };
+    const upcoming = upcomingBlocks(activities, block);
+    let scope: SeriesScope | null = 'one';
+    // How one block went says nothing about the others, so status never asks.
+    if (upcoming && Object.keys(updates).some(key => key !== 'status')) {
+      scope = await askScope({
+        title: 'This block repeats',
+        message: date !== undefined
+          ? 'Upcoming ones would move by the same number of days. Finished ones stay as they are.'
+          : 'Finished ones stay as they are.',
+        verb: 'Change',
+        upcoming,
+      });
+      if (!scope) return; // the form stays open, with the edits in it
+    }
+    if (Object.keys(updates).length) props.onUpdateActivity(block.id, updates, scope);
+    close();
+  };
+
+  const deleteActivity = async (block: ScheduleActivity) => {
+    const title = `Delete “${block.title}”?`;
+    const message = 'This can’t be undone.';
+    const upcoming = upcomingBlocks(activities, block);
+    const scope = upcoming
+      ? await askScope({ title, message, verb: 'Delete', upcoming, destructive: true })
+      : (await confirm({ title, message })) && 'one';
+    if (!scope) return;
+    props.onDeleteActivity(block.id, scope);
     close();
   };
 
@@ -115,7 +158,7 @@ export function PlanView(props: PlanViewProps) {
               onClick={() => setModal({ type: 'recurring' })}
               className="px-3 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 rounded-lg font-medium text-sm flex items-center gap-1.5"
             >
-              <RotateCcw className="w-4 h-4" /> <span className="sr-only sm:not-sr-only">Recurring</span>
+              <RotateCcw className="w-4 h-4" /> <span className="sr-only sm:not-sr-only">Recurring<span className="sm:sr-only lg:not-sr-only"> time blocks</span></span>
             </button>
           </div>
         </div>
@@ -123,12 +166,12 @@ export function PlanView(props: PlanViewProps) {
           className="mt-4 xl:hidden"
           value={pane}
           onChange={setPane}
-          options={[{ id: 'timeline', label: 'Timeline' }, { id: 'tasks', label: `Tasks (${tasks.filter(t => t.status !== 'completed').length})` }]}
+          options={[{ id: 'timeline', label: 'Timeline' }, { id: 'tasks', label: `Tasks (${openTasks.length - laterRepeats(openTasks).hidden.size})` }]}
         />
       </div>
 
       <div className="grid gap-4 md:gap-6 xl:grid-cols-5">
-        <section aria-label="Timeline" className={cn('xl:col-span-3 space-y-4', pane !== 'timeline' && 'hidden xl:block')}>
+        <section aria-label="Timeline" className={cn('min-w-0 xl:col-span-3 space-y-4', pane !== 'timeline' && 'hidden xl:block')}>
           <Segmented value={timeline} onChange={setTimeline} options={[{ id: 'week', label: 'Week' }, { id: 'day', label: 'Day' }]} />
           {timeline === 'week' ? (
             <ScheduleCalendar
@@ -156,7 +199,7 @@ export function PlanView(props: PlanViewProps) {
           )}
         </section>
 
-        <section aria-label="Tasks" className={cn('xl:col-span-2', pane !== 'tasks' && 'hidden xl:block')}>
+        <section aria-label="Tasks" className={cn('min-w-0 xl:col-span-2', pane !== 'tasks' && 'hidden xl:block')}>
           <TaskManager
             goals={goals}
             tasks={tasks}
@@ -179,7 +222,8 @@ export function PlanView(props: PlanViewProps) {
           initialValues={modal.initialValues}
           onSubmit={submitActivity}
           onCancel={close}
-          onDelete={modal.activity ? () => { props.onDeleteActivity(modal.activity!.id); close(); } : undefined}
+          onDelete={modal.activity && (() => deleteActivity(modal.activity!))}
+          upcoming={modal.activity && upcomingBlocks(activities, modal.activity)}
           isMobile={isMobile}
         />
       )}

@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
 
 export const DEMO = {
@@ -53,4 +54,13 @@ export function api(page: Page, path: string, init: { method?: string; body?: un
     })
     return response.json()
   }, { path, init })
+}
+
+const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']
+
+/** Fails on any WCAG A/AA or best-practice problem on the page as it is now. */
+export async function expectNoViolations(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze()
+  const summary = violations.map(v => `${v.id} (${v.nodes.length}): ${v.nodes[0]?.target.join(' ')}`)
+  expect(summary).toEqual([])
 }

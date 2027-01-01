@@ -50,6 +50,8 @@ export interface ScheduleActivity {
   status: 'pending' | 'completed' | 'in-progress' | 'skipped' | 'rescheduled';
   notes?: string;
   actualTimeSpent?: number;
+  /** Shared by the blocks of one repeating set. */
+  seriesId?: string;
 }
 
 export interface Task {
@@ -68,6 +70,8 @@ export interface Task {
   estimatedTime?: number | null;
   /** Minutes logged with the focus timer. */
   actualTime?: number;
+  /** Shared by the tasks of one repeating set. */
+  seriesId?: string;
 }
 
 export interface SubTask {

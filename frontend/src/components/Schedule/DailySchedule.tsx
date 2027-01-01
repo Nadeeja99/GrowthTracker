@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Clock, Plus, CheckCircle2, XCircle, Play, SkipForward, CheckSquare, ChevronLeft, ChevronRight, Timer } from 'lucide-react';
+import { Clock, Plus, CheckCircle2, XCircle, Play, SkipForward, CheckSquare, ChevronLeft, ChevronRight, Timer, Repeat } from 'lucide-react';
 import { Goal, ScheduleActivity, Task } from '@/types';
 import { cn } from '@/lib/utils';
-import { parseDateKey, toDateKey } from '@/lib/dates';
+import { overlapsHour, parseDateKey, toDateKey } from '@/lib/dates';
 import { useSkipRisks } from '@/hooks/data/useSkipRisk';
 import { SlipRiskNote } from './SlipRiskNote';
 
@@ -103,11 +103,7 @@ export function DailySchedule({
 
   const getActivitiesForTimeSlot = (timeSlot: string) => {
     const hour = parseInt(timeSlot.split(':')[0]);
-    return dayActivities.filter(activity => {
-      const startHour = parseInt(activity.startTime.split(':')[0]);
-      const endHour = parseInt(activity.endTime.split(':')[0]);
-      return hour >= startHour && hour < endHour;
-    });
+    return dayActivities.filter(activity => overlapsHour(activity.startTime, activity.endTime, hour));
   };
 
   const navigateDate = (direction: 'prev' | 'next') => {
@@ -235,6 +231,7 @@ export function DailySchedule({
                               {getGoalName(activity.goalId)}
                             </span>
                             {getStatusIcon(activity.status)}
+                            {activity.seriesId && <Repeat className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" role="img" aria-label="Repeats" />}
                           </div>
                           <h3 className="font-semibold text-gray-900 dark:text-white mb-1">
                             {activity.title}

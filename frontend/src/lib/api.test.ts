@@ -154,3 +154,15 @@ describe('account', () => {
     await expect(apiClient.exportData()).resolves.toEqual({ exportVersion: 1, account: { email: 'a@b.test' } });
   });
 });
+
+describe('loading every task', () => {
+  it('fetches the remaining pages when there are more than one page holds', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      const page = Number(new URL(url, 'http://app.test').searchParams.get('page'));
+      return json(200, { success: true, data: { tasks: [{ id: `t${page}` }], pagination: { pages: 3 } } });
+    });
+    const res = await apiClient.getTasks();
+    expect(res.data?.tasks.map(t => t.id)).toEqual(['t1', 't2', 't3']);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});

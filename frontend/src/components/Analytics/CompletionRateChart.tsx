@@ -58,7 +58,8 @@ export function CompletionRateChart({
 
     // Calculate average completion time for completed tasks
     const completedTasksWithTime = tasks.filter(task => 
-      task.status === 'completed' && task.completedAt && task.createdAt
+      // A repeating task is added long before it's due, so its age says nothing.
+      task.status === 'completed' && task.completedAt && task.createdAt && !task.seriesId
     );
     
     const avgCompletionTime = completedTasksWithTime.length > 0 

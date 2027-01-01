@@ -11,6 +11,7 @@ import { WeeklyOverview } from './WeeklyOverview';
 import { GoalProgress } from './GoalProgress';
 import { toDateKey } from '@/lib/dates';
 import { isForToday } from '@/lib/habitSchedule';
+import { latestDue } from '@/lib/series';
 import { FocusTarget } from '@/contexts/FocusContext';
 import { CoachCard } from '@/components/Coach/CoachCard';
 import { SlipRiskNote } from '@/components/Schedule/SlipRiskNote';
@@ -82,11 +83,12 @@ export function TodayView({
     .filter(a => a.date === today)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
-  const dueTasks = tasks.filter(t =>
+  // A repeating task shows once, however many times it was missed.
+  const dueTasks = latestDue(tasks.filter(t =>
     t.status !== 'completed' && (
       !t.dueDate || t.dueDate.split('T')[0] <= today
     )
-  ).slice(0, 5);
+  )).slice(0, 5);
 
   const dailyHabits = habits.filter(h => isForToday(h));
 
@@ -300,7 +302,7 @@ export function TodayView({
             </button>
           </div>
           <div className="space-y-2">
-            {dueTasks.map(task => {
+            {dueTasks.map(({ task, earlier }) => {
               const isOverdue = task.dueDate && task.dueDate.split('T')[0] < today;
               return (
                 <div key={task.id} className="flex items-center gap-3 p-3 rounded-lg bg-gray-50 dark:bg-gray-700/50">
@@ -322,6 +324,7 @@ export function TodayView({
                     {task.dueDate && (
                       <p className={cn('text-xs', isOverdue ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400')}>
                         Due {isOverdue ? 'overdue' : task.dueDate.split('T')[0]}
+                        {earlier > 0 && <span className="text-red-600 dark:text-red-400"> · {earlier} earlier still open</span>}
                       </p>
                     )}
                   </div>

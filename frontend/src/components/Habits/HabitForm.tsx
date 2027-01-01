@@ -6,7 +6,8 @@ import { Goal, Habit, HabitInput } from '@/types';
 import { cn } from '@/lib/utils';
 import { submitOnModEnter } from '@/lib/forms';
 import { useDialog } from '@/hooks/useDialog';
-import { EVERY_DAY, MAX_TARGET, PERIOD, WEEKDAYS, scheduleLabel } from '@/lib/habitSchedule';
+import { WeekdayPicker } from '@/components/ui/WeekdayPicker';
+import { EVERY_DAY, MAX_TARGET, PERIOD, scheduleLabel } from '@/lib/habitSchedule';
 
 interface HabitFormProps {
   habit?: Habit | null;
@@ -51,11 +52,6 @@ export function HabitForm({ habit, goals, onSubmit, onCancel }: HabitFormProps) 
         goalId: goalId || null,
       });
     }
-  };
-
-  const chooseDays = (next: number[]) => {
-    setDays([...next].sort());
-    setErrors(p => ({ ...p, days: '' }));
   };
 
   // A goal that's no longer active stays listed while this habit is linked to it.
@@ -139,39 +135,14 @@ export function HabitForm({ habit, goals, onSubmit, onCancel }: HabitFormProps) 
             </div>
 
             {frequency === 'daily' ? (
-              <div role="group" aria-labelledby="habit-days-label">
-                <span id="habit-days-label" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Repeat On</span>
-                <div className="flex gap-2">
-                  {WEEKDAYS.map((day, index) => (
-                    <button
-                      key={day}
-                      type="button"
-                      aria-label={day}
-                      aria-pressed={days.includes(index)}
-                      onClick={() => chooseDays(days.includes(index) ? days.filter(d => d !== index) : [...days, index])}
-                      className={cn(
-                        'flex-1 h-10 rounded-lg text-sm font-semibold transition-all border-2',
-                        days.includes(index)
-                          ? 'bg-blue-600 border-blue-600 text-white'
-                          : 'border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-blue-300'
-                      )}
-                    >
-                      {day[0]}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-3 mt-1.5">
-                  <button type="button" onClick={() => chooseDays([1, 2, 3, 4, 5])} className="text-xs text-blue-600 dark:text-blue-400 hover:underline">Weekdays</button>
-                  <button type="button" onClick={() => chooseDays(EVERY_DAY)} className="text-xs text-blue-600 dark:text-blue-400 hover:underline">Every day</button>
-                </div>
-                {errors.days
-                  ? <p className="text-red-600 dark:text-red-400 text-xs mt-1">{errors.days}</p>
-                  : days.length > 0 && days.length < 7 && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                      {scheduleLabel({ frequency, targetCount, daysOfWeek: days })}. Other days are rest days and won&apos;t break your streak.
-                    </p>
-                  )}
-              </div>
+              <WeekdayPicker
+                value={days}
+                onChange={next => { setDays(next); setErrors(p => ({ ...p, days: '' })); }}
+                error={errors.days}
+                hint={days.length > 0 && days.length < 7
+                  ? `${scheduleLabel({ frequency, targetCount, daysOfWeek: days })}. Other days are rest days and won’t break your streak.`
+                  : undefined}
+              />
             ) : (
               <div>
                 <label htmlFor="habit-target" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
