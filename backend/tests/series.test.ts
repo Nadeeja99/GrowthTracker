@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import request from 'supertest';
 import { app } from '../src/app';
 import { addDays, dateKeyInZone } from '../src/utils/dates';
@@ -158,5 +160,64 @@ describe('repeating time blocks', () => {
     await request(app).put(`/api/schedules/${blocks[2].id}`).set(auth(token)).send({ status: 'COMPLETED' });
     await request(app).delete(`/api/schedules/${blocks[1].id}?scope=upcoming`).set(auth(token));
     expect((await list()).map(b => b.id)).toEqual([blocks[0].id, blocks[2].id]);
+  });
+});
+
+describe('linking recurring blocks made before series existed', () => {
+  const migration = readFileSync(join(__dirname, '../prisma/migrations/20270103000000_link_older_repeating_blocks/migration.sql'), 'utf8');
+  const migrate = () => prisma.$executeRawUnsafe(migration);
+  const list = () => prisma.schedule.findMany({ orderBy: [{ title: 'asc' }, { startTime: 'asc' }] });
+  const block = (title: string, n: number) => ({ title, startTime: `${day(n)}T19:00:00.000Z`, endTime: `${day(n)}T19:30:00.000Z` });
+  // What the recurring form sent before the update: no `repeating`.
+  const addOlder = async (titles: string[], as = token) => {
+    const schedules = titles.map((title, i) => block(title, i + 1));
+    expect((await request(app).post('/api/schedules/bulk').set(auth(as)).send({ schedules })).status).toBe(201);
+  };
+
+  it('links a set, so this and all upcoming can be deleted together', async () => {
+    await addOlder(['English', 'English', 'English', 'English']);
+    const before = await list();
+    expect(before.map(b => b.seriesId)).toEqual([null, null, null, null]);
+    await request(app).put(`/api/schedules/${before[0].id}`).set(auth(token)).send({ status: 'COMPLETED', notes: 'Went well' });
+    const edited = await list();
+
+    expect(await migrate()).toBe(4);
+    const after = await list();
+    expect(after[0].seriesId).toEqual(expect.any(String));
+    expect(after).toEqual(edited.map(b => ({ ...b, seriesId: after[0].seriesId })));
+
+    await request(app).delete(`/api/schedules/${after[1].id}?scope=upcoming`).set(auth(token));
+    expect((await list()).map(b => b.id)).toEqual([after[0].id]);
+  });
+
+  it('keeps different sets, and different people’s, apart', async () => {
+    await addOlder(['English', 'English', 'Gym', 'Gym']);
+    await addOlder(['English', 'English']);
+    await addOlder(['English', 'English'], other);
+    // Even when two people's sets were saved at the same moment.
+    await prisma.schedule.updateMany({ data: { createdAt: new Date('2026-12-30T08:00:00.000Z') }, where: { title: 'Gym' } });
+    const { userId } = (await prisma.schedule.findFirstOrThrow({ where: { title: 'Gym' } }));
+    const stranger = await prisma.user.findFirstOrThrow({ where: { id: { not: userId } } });
+    await prisma.schedule.createMany({
+      data: [1, 2].map(n => ({ ...block('Gym', n), userId: stranger.id, createdAt: new Date('2026-12-30T08:00:00.000Z') })),
+    });
+
+    await migrate();
+    const sizes = new Map<string, number>();
+    for (const b of await list()) sizes.set(b.seriesId!, (sizes.get(b.seriesId!) ?? 0) + 1);
+    expect([...sizes.values()]).toEqual([2, 2, 2, 2, 2]);
+    for (const seriesId of sizes.keys()) {
+      const set = await prisma.schedule.findMany({ where: { seriesId } });
+      expect(new Set(set.map(b => `${b.userId} ${b.title}`)).size).toBe(1);
+    }
+  });
+
+  it('leaves single blocks and sets that are already linked alone', async () => {
+    for (const n of [1, 2]) await request(app).post('/api/schedules').set(auth(token)).send(block('English', n));
+    await addOlder(['Dentist', 'Haircut']);
+    await request(app).post('/api/schedules/bulk').set(auth(token)).send({ repeating: true, schedules: [block('Gym', 1), block('Gym', 2)] });
+    const before = await list();
+    expect(await migrate()).toBe(0);
+    expect(await list()).toEqual(before);
   });
 });
