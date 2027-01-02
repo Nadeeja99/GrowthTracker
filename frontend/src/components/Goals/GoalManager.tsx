@@ -367,7 +367,7 @@ export function GoalManager({
                       'font-medium text-gray-700 dark:text-gray-300',
                       isMobile ? 'text-sm' : 'text-sm'
                     )}>
-                      Weekly Progress
+                      Hours this week
                     </span>
                     <span className={cn(
                       'font-bold text-gray-900 dark:text-white',

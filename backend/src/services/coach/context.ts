@@ -6,6 +6,7 @@ import { addDays, dateKeyInZone, startOfDayInZone } from '../../utils/dates';
 import { habitPlan } from '../../utils/habits';
 import { firstOfEachSeries, stillToDo } from '../../utils/series';
 import { clip, goalTimeMs, hours } from '../ai/data';
+import { estimatedTaskTime } from '../ai/taskTime';
 
 const HISTORY_DAYS = 7;
 const UPCOMING_DAYS = 3;
@@ -28,7 +29,7 @@ export async function buildCoachContext(userId: string, timezone: string, now = 
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'long' });
 
-  const [user, goals, blocks, tasks, habits, reflections, focus] = await Promise.all([
+  const [user, goals, blocks, tasks, habits, reflections, focus, taskTime] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { firstName: true } }),
     prisma.goal.findMany({
       where: { userId, status: 'ACTIVE' },
@@ -62,13 +63,14 @@ export async function buildCoachContext(userId: string, timezone: string, now = 
       where: { userId, startedAt: { gte: historyStart } },
       select: { durationSeconds: true, goalId: true, scheduleId: true },
     }),
+    estimatedTaskTime(userId, timezone, historyStart, now),
   ]);
 
   const goalTitle = new Map(goals.map(g => [g.id, g.title]));
   const past = blocks.filter(b => b.startTime < now);
 
   // Hours per goal over the last 7 days.
-  const doneMs = goalTimeMs(past, focus);
+  const doneMs = goalTimeMs(past, focus, taskTime);
 
   const openTasks = firstOfEachSeries(tasks
     .sort((a, b) =>

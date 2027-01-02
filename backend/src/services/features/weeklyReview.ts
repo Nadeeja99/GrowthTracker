@@ -11,6 +11,7 @@ import { stillToDo } from '../../utils/series';
 import { clip, dataBlock, goalTimeMs, hours } from '../ai/data';
 import { assertAiReady } from '../ai/request';
 import { generateStructured } from '../ai/structured';
+import { estimatedTaskTime } from '../ai/taskTime';
 import { nullable, weekStartKey } from '../ai/time';
 
 type User = { id: string; email: string; timezone: string };
@@ -101,7 +102,7 @@ export async function buildWeekData(user: User, weekStart: string, now = new Dat
   const previousStart = startOfDayInZone(addDays(weekStart, -7), tz);
   const asOf = dateKeyInZone(end, tz);
 
-  const [goals, blocks, focus, tasksDone, overdue, undone, habits, reflections] = await Promise.all([
+  const [goals, blocks, focus, taskTime, tasksDone, overdue, undone, habits, reflections] = await Promise.all([
     prisma.goal.findMany({ where: { userId: user.id, status: 'ACTIVE' }, take: 20, orderBy: { createdAt: 'asc' } }),
     prisma.schedule.findMany({
       where: { userId: user.id, startTime: { gte: previousStart, lt: end } },
@@ -111,6 +112,7 @@ export async function buildWeekData(user: User, weekStart: string, now = new Dat
       where: { userId: user.id, startedAt: { gte: previousStart, lt: end } },
       select: { goalId: true, scheduleId: true, durationSeconds: true, startedAt: true },
     }),
+    estimatedTaskTime(user.id, tz, previousStart, end),
     prisma.task.findMany({
       where: { userId: user.id, status: 'COMPLETED', completedAt: { gte: start, lt: end } },
       select: { title: true, completedAt: true },
@@ -143,8 +145,8 @@ export async function buildWeekData(user: User, weekStart: string, now = new Dat
   const inWeek = <T>(items: T[], at: (item: T) => Date) => items.filter(item => at(item) >= start);
   const weekBlocks = inWeek(blocks, b => b.startTime);
   const weekFocus = inWeek(focus, f => f.startedAt);
-  const lastWeekTime = goalTimeMs(blocks.filter(b => b.startTime < start), focus.filter(f => f.startedAt < start));
-  const thisWeekTime = goalTimeMs(weekBlocks, weekFocus);
+  const lastWeekTime = goalTimeMs(blocks.filter(b => b.startTime < start), focus.filter(f => f.startedAt < start), taskTime.filter(t => t.at < start));
+  const thisWeekTime = goalTimeMs(weekBlocks, weekFocus, inWeek(taskTime, t => t.at));
   const dayKey = (date: Date) => dateKeyInZone(date, tz);
   const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short' });
 

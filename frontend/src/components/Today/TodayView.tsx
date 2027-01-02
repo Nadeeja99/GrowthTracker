@@ -107,7 +107,7 @@ export function TodayView({
   const risks = useSkipRisks();
   const completedActivities = todayActivities.filter(a => a.status === 'completed').length;
   const completedHabits = dailyHabits.filter(h => h.completedToday).length;
-  const completedTasksToday = tasks.filter(t => t.status === 'completed' && t.completedAt?.startsWith(today)).length;
+  const completedTasksToday = tasks.filter(t => t.status === 'completed' && !!t.completedAt && toDateKey(new Date(t.completedAt)) === today).length;
 
   const handleSaveReview = async () => {
     setReviewSaving(true);
@@ -320,7 +320,7 @@ export function TodayView({
       {/* This Week */}
       <WeeklyOverview goals={goals} activities={activities} isMobile={isMobile} />
       {goals.length > 0 && (
-        <GoalProgress goals={goals} onGoalClick={() => onNavigate('/goals')} isMobile={isMobile} />
+        <GoalProgress goals={goals} tasks={tasks} habits={habits} onGoalClick={() => onNavigate('/goals')} isMobile={isMobile} />
       )}
     </div>
   );

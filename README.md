@@ -36,10 +36,10 @@ A full-stack planner with goals, time blocks, tasks, habits, a focus timer and a
   - Row Level Security on every table
   - you own your data: password reset by email, a full JSON export, and account deletion
 - **Tested end to end:**
-  - 364 API integration tests against real Postgres, including the real OpenAI SDK against a local fake of its streaming protocol
-  - 219 unit tests
+  - 382 API integration tests against real Postgres, including the real OpenAI SDK against a local fake of its streaming protocol
+  - 254 unit tests
   - 39 Python tests for the two models, including running both analysis notebooks
-  - 64 Playwright journeys with axe-core accessibility checks, including the emailed password-reset link and using the app with the network cut
+  - 68 Playwright journeys with axe-core accessibility checks, including the emailed password-reset link and using the app with the network cut
   - CI runs all of it on every push, and Vercel deploys only after CI passes
 - **Accessible and fast:**
   - Lighthouse 100 for accessibility and best practices on every page, 92–96 for performance
@@ -69,7 +69,7 @@ Five areas, one loop: **plan** the week, **do** the day, **review** it, and **le
 - Today's time blocks, daily habits and due tasks in one place, each with a one-tap **Focus** button
 - Couldn't do a task? **Mark it as missed**, move it to another day or delete it, from the same list
 - Daily review: performance, energy and mood (1–5) plus notes, saved to your account
-- 7-day completion strip and weekly hours per goal (planned target vs. actual)
+- 7-day completion strip, and each goal's hours this week against its target, with its tasks and habits done
 
 ### Plan
 - **Tasks** with saved subtasks, tags, priority (low / medium / high), due dates, estimates and goal links
@@ -86,7 +86,7 @@ Five areas, one loop: **plan** the week, **do** the day, **review** it, and **le
 - Description, target date, colour, weekly/daily hour targets and priority
 - **Milestones** break a goal down and drive its progress
 - **This week** shows the goal's tasks and habits done against planned ("Tasks 2 of 3 · Habits 4 of 6"), beside its hours rather than mixed into them
-- Weekly hours and streaks are derived from completed blocks and focus sessions (focus inside a planned block replaces the block's planned time, so nothing is counted twice)
+- **Hours this week** and streaks come from completed blocks, focus sessions and finished tasks. A task adds its estimate, unless it was timed or had a completed block; focus inside a block replaces the block's planned time. So nothing is counted twice, and the AI features use the same numbers
 
 ### Habits
 - Daily habits on every day or **chosen weekdays** (Mon/Wed/Fri, Mon–Fri…), or a number of times a week or month on any days

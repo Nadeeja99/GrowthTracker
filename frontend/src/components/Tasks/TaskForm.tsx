@@ -340,13 +340,16 @@ export function TaskForm({
                   if (errors.estimate) setErrors(prev => ({ ...prev, estimate: '' }));
                 }}
                 aria-invalid={Boolean(errors.estimate)}
-                aria-describedby={errors.estimate ? 'task-estimate-error' : undefined}
+                aria-describedby={errors.estimate ? 'task-estimate-error task-estimate-help' : 'task-estimate-help'}
                 placeholder="e.g. 45"
                 className="w-full md:w-48 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-500 dark:placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
               />
               {errors.estimate && (
                 <p id="task-estimate-error" className="text-red-600 dark:text-red-400 text-sm mt-1">{errors.estimate}</p>
               )}
+              <p id="task-estimate-help" className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                Added to your goal’s hours when you finish the task. If you time it or finish a block for it, that time is added instead.
+              </p>
               {formData.status !== 'completed' && (
                 <EstimateSuggestion
                   params={typeof minutes === 'number' ? {

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { FocusSession, Goal, ScheduleActivity } from '@/types';
+import type { FocusSession, Goal, ScheduleActivity, Task } from '@/types';
 import type { BackendHabitWithCompletions, BackendReflection } from '@/lib/api';
 import { parseDateKey, toDateKey } from './dates';
-import { applyGoalStats, mapGoalUpdateToBackend } from './goalMapper';
+import { applyGoalStats, estimatedWork, mapGoalUpdateToBackend } from './goalMapper';
 import { mapBackendHabitToFrontend } from './habitMapper';
 import { mapBackendTaskToFrontend, mapFrontendTaskToBackend, mapFrontendTaskUpdateToBackend } from './taskMapper';
 import { mapBackendReflectionToRating, mapRatingToReflectionPayload } from './reflectionMapper';
@@ -34,20 +34,65 @@ describe('goal stats', () => {
 
   it('adds completed blocks and focus sessions this week', () => {
     vi.useFakeTimers(); vi.setSystemTime(NOW);
-    const stats = applyGoalStats(goal, [block('b1', keyDaysAgo(1)), block('b2', keyDaysAgo(0), 'pending')], [session(new Date(2026, 9, 28, 8), 30)]);
+    const stats = applyGoalStats(goal, [block('b1', keyDaysAgo(1)), block('b2', keyDaysAgo(0), 'pending')], [session(new Date(2026, 9, 28, 8), 30)], []);
     expect(stats.currentWeeklyHours).toBeCloseTo(2.5); // 2h block + 0.5h focus; pending block ignored
   });
 
   it('counts focused time instead of the planned block when a session ran inside it (no double counting)', () => {
     vi.useFakeTimers(); vi.setSystemTime(NOW);
-    const stats = applyGoalStats(goal, [block('b1', keyDaysAgo(1))], [session(new Date(2026, 9, 27, 9), 50, 'b1')]);
+    const stats = applyGoalStats(goal, [block('b1', keyDaysAgo(1))], [session(new Date(2026, 9, 27, 9), 50, 'b1')], []);
     expect(stats.currentWeeklyHours).toBeCloseTo(50 / 60);
   });
 
   it('keeps a streak alive when today has no activity yet', () => {
     vi.useFakeTimers(); vi.setSystemTime(NOW);
-    const stats = applyGoalStats(goal, [block('b1', keyDaysAgo(1)), block('b2', keyDaysAgo(2)), block('b3', keyDaysAgo(4))], []);
+    const stats = applyGoalStats(goal, [block('b1', keyDaysAgo(1)), block('b2', keyDaysAgo(2)), block('b3', keyDaysAgo(4))], [], []);
     expect(stats.streakDays).toBe(2);
+  });
+
+  describe('finished tasks nobody timed', () => {
+    const done = (id: string, daysAgo = 0, over: Partial<Task> = {}) => {
+      const at = new Date(NOW); at.setDate(at.getDate() - daysAgo); at.setHours(0, 30);
+      return { id, goalId: 'g1', title: id, status: 'completed', estimatedTime: 90, dueDate: keyDaysAgo(daysAgo), completedAt: at.toISOString(), ...over } as Task;
+    };
+    const stats = (tasks: Task[], activities: ScheduleActivity[] = [], sessions: FocusSession[] = []) => {
+      vi.useFakeTimers(); vi.setSystemTime(NOW);
+      return applyGoalStats(goal, activities, sessions, estimatedWork(tasks, activities, sessions));
+    };
+    const linked = (id: string, daysAgo: number, taskId: string, over: Partial<ScheduleActivity> = {}) => ({ ...block(id, keyDaysAgo(daysAgo)), taskId, ...over });
+
+    it('count their estimate, on the local day they were finished', () => {
+      const s = stats([done('a'), done('b', 1), done('last week', 4)]);
+      expect(s.currentWeeklyHours).toBeCloseTo(3);
+      expect(s.streakDays).toBe(2);
+    });
+
+    it('add nothing without an estimate, while open or missed, or for another goal', () => {
+      const s = stats([
+        done('a', 0, { estimatedTime: undefined }), done('b', 0, { status: 'todo', completedAt: undefined }),
+        done('c', 0, { status: 'missed', completedAt: undefined }), done('d', 0, { goalId: 'g2' }), done('e', 0, { goalId: undefined }),
+      ]);
+      expect([s.currentWeeklyHours, s.streakDays]).toEqual([0, 0]);
+    });
+
+    it('give way to timed work and completed blocks, so nothing counts twice', () => {
+      expect(stats([done('a', 0, { actualTime: 20 })], [], [session(new Date(2026, 9, 28, 8), 20)]).currentWeeklyHours).toBeCloseTo(20 / 60);
+      expect(stats([done('a')], [linked('b1', 1, 'a')]).currentWeeklyHours).toBeCloseTo(2);
+      // A block that wasn't done, or adds to no goal, doesn't stand for the task.
+      expect(stats([done('a')], [linked('b1', 1, 'a', { status: 'skipped' })]).currentWeeklyHours).toBeCloseTo(1.5);
+      expect(stats([done('a')], [linked('b1', 1, 'a', { goalId: undefined })]).currentWeeklyHours).toBeCloseTo(1.5);
+    });
+
+    it('match recurring blocks to a repeating task by the day', () => {
+      const set = { seriesId: 's1' };
+      const tasks = [done('mon', 2, set), done('tue', 1, set), done('wed', 0, set)];
+      // Every block of a recurring set links to the same task.
+      const blocks = [linked('b1', 2, 'mon'), linked('b2', 1, 'mon')];
+      expect(stats(tasks, blocks).currentWeeklyHours).toBeCloseTo(2 + 2 + 1.5);
+      // Focused in, but never ticked.
+      const open = [linked('b1', 2, 'mon'), linked('b2', 1, 'mon', { status: 'pending' })];
+      expect(stats(tasks, open, [session(new Date(2026, 9, 27, 9), 30, 'b2')]).currentWeeklyHours).toBeCloseTo(2 + 0.5 + 1.5);
+    });
   });
 
   it('sends only the fields that changed (no reset of other settings)', () => {

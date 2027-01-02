@@ -40,6 +40,13 @@ export function WeeklyTrendsChart({
         break;
     }
 
+    const finishedOn = new Map<string, number>();
+    for (const { completedAt } of tasks) {
+      if (!completedAt) continue;
+      const key = toDateKey(new Date(completedAt));
+      finishedOn.set(key, (finishedOn.get(key) ?? 0) + 1);
+    }
+
     // Generate daily data points
     const currentDate = new Date(startDate);
     while (currentDate <= now) {
@@ -58,9 +65,7 @@ export function WeeklyTrendsChart({
       }, 0);
 
       // Tasks completed on this date
-      const completedTasks = tasks.filter(task => 
-        task.completedAt && task.completedAt.startsWith(dateStr)
-      ).length;
+      const completedTasks = finishedOn.get(dateStr) ?? 0;
 
       // Daily rating for this date
       const dailyRating = ratings.find(rating => rating.date === dateStr);

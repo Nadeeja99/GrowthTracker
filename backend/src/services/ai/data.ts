@@ -6,13 +6,15 @@ export const clip = (text: string | null | undefined, max: number) =>
 export const hours = (ms: number) => Math.round((ms / 3_600_000) * 10) / 10;
 
 /**
- * Time actually spent per goal (ms): completed blocks plus focus sessions.
- * Focus inside a block replaces the block's planned duration, so the same
- * hour is never counted twice (the same rule the app's goal stats use).
+ * Time spent per goal (ms): completed blocks, focus sessions, and finished
+ * tasks nobody timed (see estimatedTaskTime). Focus inside a block replaces the
+ * block's planned duration, so the same hour is never counted twice (the same
+ * rule the app's goal stats use).
  */
 export function goalTimeMs(
   blocks: Array<{ id: string; goalId: string | null; status: string; startTime: Date; endTime: Date }>,
-  focus: Array<{ goalId: string | null; scheduleId: string | null; durationSeconds: number }>
+  focus: Array<{ goalId: string | null; scheduleId: string | null; durationSeconds: number }>,
+  tasks: Array<{ goalId: string | null; ms: number }>
 ): Map<string, number> {
   const focusedBlocks = new Set(focus.map(f => f.scheduleId).filter(Boolean));
   const done = new Map<string, number>();
@@ -23,6 +25,7 @@ export function goalTimeMs(
     if (b.status === 'COMPLETED' && !focusedBlocks.has(b.id)) add(b.goalId, b.endTime.getTime() - b.startTime.getTime());
   }
   for (const f of focus) add(f.goalId, f.durationSeconds * 1000);
+  for (const t of tasks) add(t.goalId, t.ms);
   return done;
 }
 

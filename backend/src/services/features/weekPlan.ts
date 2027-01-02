@@ -10,6 +10,7 @@ import { firstOfEachSeries, stillToDo } from '../../utils/series';
 import { clip, dataBlock, goalTimeMs, hours } from '../ai/data';
 import { assertAiReady } from '../ai/request';
 import { generateStructured } from '../ai/structured';
+import { estimatedTaskTime } from '../ai/taskTime';
 import { isDateKey, minutesOfDay, nullable, weekStartKey } from '../ai/time';
 import { MODEL as ESTIMATES, predictDuration, roundMinutes } from '../estimates/calibration';
 import { timedHistory } from '../estimates/history';
@@ -155,7 +156,7 @@ export async function generateWeekPlan(user: User, weekStart: string, window: { 
 
   const start = startOfDayInZone(weekStart, tz);
   const end = startOfDayInZone(addDays(weekStart, 7), tz);
-  const [goals, blocks, focus, tasks, reflections] = await Promise.all([
+  const [goals, blocks, focus, taskTime, tasks, reflections] = await Promise.all([
     prisma.goal.findMany({ where: { userId: user.id, status: 'ACTIVE' }, take: 20, orderBy: { createdAt: 'asc' } }),
     prisma.schedule.findMany({
       where: { userId: user.id, startTime: { lt: end }, endTime: { gt: start } },
@@ -163,6 +164,7 @@ export async function generateWeekPlan(user: User, weekStart: string, window: { 
       orderBy: { startTime: 'asc' },
     }),
     prisma.focusSession.findMany({ where: { userId: user.id, startedAt: { gte: start, lt: end } }, select: { goalId: true, scheduleId: true, durationSeconds: true } }),
+    estimatedTaskTime(user.id, tz, start, end),
     stillToDo(user.id, todayKey).then(where => prisma.task.findMany({
       where,
       select: { title: true, dueDate: true, estimatedTime: true, goalId: true, priority: true, seriesId: true, _count: { select: { subtasks: true } } },
@@ -178,7 +180,7 @@ export async function generateWeekPlan(user: User, weekStart: string, window: { 
   const [timed, outcomes] = await Promise.all([timedHistory(user.id), outcomeHistory(user.id, tz, now)]);
 
   const time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const done = goalTimeMs(blocks, focus);
+  const done = goalTimeMs(blocks, focus, taskTime);
   const plannedMs = new Map<string, number>();
   for (const b of blocks) {
     if (b.goalId && b.status === 'PENDING' && b.startTime > now) {

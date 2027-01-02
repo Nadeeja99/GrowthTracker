@@ -2,17 +2,20 @@
 
 import React from 'react';
 import { Target, TrendingUp, Flame, Clock } from 'lucide-react';
-import { Goal } from '@/types';
+import { Goal, Habit, Task } from '@/types';
 import { getProgressPercentage, getProgressColor, getStreakColor, getCategoryBadgeColor } from '@/lib/utils';
 import { cn } from '@/lib/utils';
+import { GoalWeek } from '@/components/Goals/GoalWeek';
 
 interface GoalProgressProps {
   goals: Goal[];
+  tasks: Task[];
+  habits: Habit[];
   onGoalClick: (goalId: string) => void;
   isMobile: boolean;
 }
 
-export function GoalProgress({ goals, onGoalClick, isMobile }: GoalProgressProps) {
+export function GoalProgress({ goals, tasks, habits, onGoalClick, isMobile }: GoalProgressProps) {
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 md:p-6">
       <div className="flex items-center space-x-3 mb-4 md:mb-6">
@@ -38,20 +41,12 @@ export function GoalProgress({ goals, onGoalClick, isMobile }: GoalProgressProps
                     className="w-4 h-4 rounded-full flex-shrink-0"
                     style={{ backgroundColor: goal.color }}
                   />
-                  <div className="min-w-0 flex-1">
-                    <h3 className={cn(
-                      'font-semibold text-gray-900 dark:text-white truncate',
-                      isMobile ? 'text-sm' : 'text-base'
-                    )}>
-                      {goal.name}
-                    </h3>
-                    <p className={cn(
-                      'text-gray-500 dark:text-gray-400',
-                      isMobile ? 'text-xs' : 'text-sm'
-                    )}>
-                      {goal.currentWeeklyHours.toFixed(1)}h / {goal.targetHoursWeekly}h this week
-                    </p>
-                  </div>
+                  <h3 className={cn(
+                    'min-w-0 flex-1 font-semibold text-gray-900 dark:text-white truncate',
+                    isMobile ? 'text-sm' : 'text-base'
+                  )}>
+                    {goal.name}
+                  </h3>
                 </div>
 
                 <div className="flex items-center space-x-2 md:space-x-4 flex-shrink-0">
@@ -77,18 +72,11 @@ export function GoalProgress({ goals, onGoalClick, isMobile }: GoalProgressProps
 
               {/* Progress bar */}
               <div className="mb-3">
-                <div className="flex justify-between items-center mb-2">
-                  <span className={cn(
-                    'font-medium text-gray-700 dark:text-gray-300',
-                    isMobile ? 'text-xs' : 'text-sm'
-                  )}>
-                    Weekly Progress
-                  </span>
-                  <span className={cn(
-                    'font-bold text-gray-900 dark:text-white',
-                    isMobile ? 'text-xs' : 'text-sm'
-                  )}>
-                    {progressPercentage.toFixed(0)}%
+                <div className="flex justify-between items-baseline gap-3 mb-2 text-sm">
+                  <span className="font-medium text-gray-700 dark:text-gray-300">Hours this week</span>
+                  <span className="text-right text-gray-600 dark:text-gray-300 tabular-nums">
+                    {goal.currentWeeklyHours.toFixed(1)}h / {goal.targetHoursWeekly}h
+                    <span className="ml-2 font-bold text-gray-900 dark:text-white">{progressPercentage.toFixed(0)}%</span>
                   </span>
                 </div>
                 <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2 md:h-3 overflow-hidden">
@@ -97,6 +85,10 @@ export function GoalProgress({ goals, onGoalClick, isMobile }: GoalProgressProps
                     style={{ width: `${progressPercentage}%` }}
                   />
                 </div>
+              </div>
+
+              <div className="mb-3 empty:hidden">
+                <GoalWeek goalId={goal.id} tasks={tasks} habits={habits} />
               </div>
 
               {/* Additional stats */}
