@@ -23,7 +23,16 @@ export function Toaster() {
           {t.kind === 'error'
             ? <AlertCircle className="w-5 h-5 flex-shrink-0 text-red-600 dark:text-red-400" />
             : <CheckCircle2 className="w-5 h-5 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />}
-          <p className="flex-1">{t.message}</p>
+          <p className="flex-1 min-w-0 break-words">{t.message}</p>
+          {t.action && (
+            <button
+              type="button"
+              onClick={() => { t.action!.onSelect(); dismiss(t.id); }}
+              className="flex-shrink-0 font-medium text-blue-600 dark:text-blue-400 hover:underline"
+            >
+              {t.action.label}
+            </button>
+          )}
           <button
             onClick={() => dismiss(t.id)}
             aria-label="Dismiss notification"

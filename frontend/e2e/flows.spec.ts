@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { expectNoViolations, signIn } from './helpers'
+import { api, expectNoViolations, registerViaUi, signIn, signOut } from './helpers'
 
 test.beforeEach(async ({ page }) => signIn(page))
 
@@ -8,8 +8,12 @@ test('the first Tab stop is "Skip to content"', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
 })
 
+const askToDelete = async (page: Page) => {
+  await page.getByRole('button', { name: 'Actions for Buy new running shoes' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+}
 const deleteTask = async (page: Page) => {
-  await page.getByRole('button', { name: 'Delete Buy new running shoes' }).click()
+  await askToDelete(page)
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
 }
 
@@ -63,16 +67,15 @@ test('unknown routes show the 404 page', async ({ page }) => {
 test('deleting asks for confirmation; Escape cancels, Delete confirms', async ({ page }) => {
   await page.goto('/plan')
   const task = page.getByText('Buy new running shoes').first()
-  const remove = page.getByRole('button', { name: 'Delete Buy new running shoes' })
 
-  await remove.click()
+  await askToDelete(page)
   const dialog = page.getByRole('alertdialog')
   await expect(dialog).toContainText('Buy new running shoes')
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(task).toBeVisible()
 
-  await remove.click()
+  await askToDelete(page)
   await dialog.getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByText('Buy new running shoes')).toHaveCount(0)
 })
@@ -118,9 +121,13 @@ test('a habit keeps to its chosen days and shows on the goal it supports', async
   await expect(page.getByText(name)).toHaveCount(0)
 })
 
-test('a repeating task stays tidy in the list, and can be changed or deleted together', async ({ page }) => {
+test('a repeating task takes one line, and can be changed or deleted together', async ({ page }) => {
   const name = `Review budget ${Date.now()}`
   const items = page.getByRole('heading', { name, exact: true })
+  const choose = async (task: string, action: string) => {
+    await page.getByRole('button', { name: `Actions for ${task}`, exact: true }).click()
+    await page.getByRole('menuitem', { name: action }).click()
+  }
 
   await page.goto('/plan')
   await page.getByRole('button', { name: 'Add Task' }).click()
@@ -132,14 +139,17 @@ test('a repeating task stays tidy in the list, and can be changed or deleted tog
   await form.getByRole('button', { name: 'Create 28 Tasks' }).click()
   await expect(page.getByText(`Added “${name}” 28 times`)).toBeVisible()
 
-  // Today's and the next one; the other 26 wait behind it.
-  await expect(items).toHaveCount(2)
-  await page.getByRole('button', { name: 'Show 26 more' }).click()
-  await expect(items).toHaveCount(28)
-  await page.getByRole('button', { name: 'Show fewer' }).click()
+  // One line, under Today; the other dates open from it.
+  await expect(items).toHaveCount(1)
+  await expect(page.getByRole('list', { name: 'Today’s tasks' }).getByRole('heading', { name })).toBeVisible()
+  await page.getByRole('button', { name: `27 more of ${name}` }).click()
+  const dates = page.getByRole('list', { name: `Other dates of ${name}` }).getByRole('listitem')
+  await expect(dates).toHaveCount(27)
+  await expectNoViolations(page)
 
   // Rename from the next one on: today's keeps its name.
-  await page.getByRole('button', { name: `Edit ${name}`, exact: true }).last().click()
+  await dates.first().getByRole('button', { name: /^Actions for/ }).click()
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
   const edit = page.getByRole('dialog', { name: 'Edit Task' })
   await expect(edit.getByText('Repeats · 26 more upcoming')).toBeVisible()
   await edit.getByLabel('Task title').fill(`${name} v2`)
@@ -147,17 +157,61 @@ test('a repeating task stays tidy in the list, and can be changed or deleted tog
   const ask = page.getByRole('alertdialog', { name: 'This task repeats' })
   await expectNoViolations(page)
   await ask.getByRole('button', { name: 'Change this and 26 upcoming' }).click()
-  await expect(items).toHaveCount(1)
-  await page.getByRole('button', { name: 'Show 26 more' }).click()
-  await expect(page.getByRole('heading', { name: `${name} v2` })).toHaveCount(27)
+  await expect(dates.filter({ hasText: `${name} v2` })).toHaveCount(27)
 
-  // On Today it's an ordinary task due today.
+  // On Today it's an ordinary task due today. Ticked off, the next one moves up.
   await page.goto('/today')
   await expect(page.getByRole('button', { name: `Mark "${name}" as done` })).toBeVisible()
+  await page.goto('/plan')
+  await page.getByRole('button', { name: `Mark "${name}" as done` }).click()
+  await expect(page.getByRole('button', { name: `Mark "${name}" as not done` })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Upcoming tasks' }).getByRole('heading', { name: `${name} v2` })).toBeVisible()
+
+  await choose(`${name} v2`, 'Delete')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete this and 26 upcoming' }).click()
+  await expect(page.getByRole('heading', { name: `${name} v2` })).toHaveCount(0)
+  await choose(name, 'Delete')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(items).toHaveCount(0)
+})
+
+test('a task can start repeating, and its days and end date can change later', async ({ page }) => {
+  const name = `Call home ${Date.now()}`
+  const edit = page.getByRole('dialog', { name: 'Edit Task' })
+  const openEdit = async () => {
+    await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Edit' }).click()
+  }
 
   await page.goto('/plan')
-  await page.getByRole('button', { name: `Delete ${name}`, exact: true }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete this and 27 upcoming' }).click()
+  await page.getByRole('button', { name: 'Add Task' }).click()
+  const form = page.getByRole('dialog', { name: 'Create Task' })
+  await form.getByLabel('Task title').fill(name)
+  await form.getByRole('button', { name: 'Create Task' }).click()
+  await expect(form).toHaveCount(0)
+
+  await openEdit()
+  await edit.getByLabel('Repeat this task').check()
+  await expect(edit.getByText('Saving adds 3.')).toBeVisible()
+  await edit.getByRole('button', { name: 'Update 4 Tasks' }).click()
+  await expect(page.getByText(`“${name}” now repeats 4 times`)).toBeVisible()
+  await expect(page.getByRole('button', { name: `3 more of ${name}` })).toBeVisible()
+
+  await openEdit()
+  await edit.getByRole('button', { name: 'Change days or end date' }).click()
+  await edit.getByRole('button', { name: 'Every day' }).click()
+  await expect(edit.getByText('Saving adds 18.')).toBeVisible()
+  await expectNoViolations(page)
+  await edit.getByRole('button', { name: 'Update 22 Tasks' }).click()
+  await expect(page.getByRole('button', { name: `21 more of ${name}` })).toBeVisible()
+
+  await openEdit()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: `Actions for ${name}`, exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowUp') // from the first round to the last: Delete
+  await page.keyboard.press('Enter')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete this and 21 upcoming' }).click()
   await expect(page.getByRole('heading', { name })).toHaveCount(0)
 })
 
@@ -189,9 +243,20 @@ test('recurring time blocks: short ones show in the day view, and the set moves 
   await page.getByRole('button', { name: 'Next day' }).click()
   await expect(page.getByText('21:00 - 22:30').first()).toBeVisible()
 
+  // From tomorrow on, a week longer.
+  await block.first().click()
+  await edit.getByRole('button', { name: 'Change days or end date' }).click()
+  const until = edit.getByLabel('Repeat Until')
+  const later = new Date(Date.parse(await until.inputValue()) + 7 * 864e5).toISOString().slice(0, 10)
+  await until.fill(later)
+  await expect(edit.getByText('Saving adds 7.')).toBeVisible()
+  await expectNoViolations(page)
+  await edit.getByRole('button', { name: 'Update 20 blocks' }).click()
+  await expect(page.getByText(`“${title}” now repeats 20 times`)).toBeVisible()
+
   await block.first().click()
   await edit.getByRole('button', { name: 'Delete' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete this and 12 upcoming' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete this and 19 upcoming' }).click()
   await expect(block).toHaveCount(0)
   await page.getByRole('button', { name: 'Previous day' }).click()
   await expect(block).toHaveCount(2) // 21:00 to 22:30 takes up two of the hours
@@ -199,4 +264,87 @@ test('recurring time blocks: short ones show in the day view, and the set moves 
   await edit.getByRole('button', { name: 'Delete' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
   await expect(block).toHaveCount(0)
+})
+
+test('a task can be missed: marked or moved from Today, kept behind a link, and counted in the goal’s week', async ({ page }) => {
+  const stamp = Date.now()
+  const [gym, rent, goalTitle] = [`Gym ${stamp}`, `Pay rent ${stamp}`, `Health ${stamp}`]
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+  const row = (name: string) => page.getByRole('list', { name: 'Today’s tasks' }).getByRole('listitem').filter({ hasText: name })
+  const choose = async (name: string, action: string) => {
+    await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click()
+    await page.getByRole('menuitem', { name: action }).click()
+  }
+
+  await page.goto('/today')
+  const goalId = (await api(page, '/goals', { method: 'POST', body: { title: goalTitle } })).data.goal.id
+  await api(page, '/tasks/repeating', { method: 'POST', body: { title: gym, goalId, dueDates: [-8, -1, 6].map(day) } })
+  await api(page, '/tasks', { method: 'POST', body: { title: rent, goalId, dueDate: `${day(0)}T00:00:00.000Z`, priority: 'HIGH' } })
+  await api(page, '/tasks', { method: 'POST', body: { title: `${rent} (done)`, goalId, dueDate: `${day(0)}T00:00:00.000Z`, status: 'COMPLETED' } })
+  await page.reload()
+
+  // Yesterday's is overdue for today; the one from last week has gone.
+  await expect(row(gym)).toContainText('Overdue by 1 day')
+  await choose(gym, 'Mark as missed')
+  await expect(row(gym)).toHaveCount(0)
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+  await expect(row(gym)).toContainText('Overdue by 1 day')
+  await expectNoViolations(page)
+  await choose(gym, 'Mark as missed')
+  await expect(row(gym)).toHaveCount(0)
+  await choose(rent, 'Move to tomorrow')
+  await expect(page.getByText(`“${rent}” is now due`)).toBeVisible()
+  await expect(row(rent).filter({ hasNotText: '(done)' })).toHaveCount(0)
+
+  // Plan keeps both missed ones out of the way; one can still be moved to today.
+  await page.goto('/plan')
+  await page.getByRole('button', { name: /^View \d+ missed$/ }).click()
+  await page.getByRole('button', { name: `1 more of ${gym}` }).click()
+  await expectNoViolations(page)
+  await choose(gym, 'Move to today')
+  await expect(page.getByText(`“${gym}” is now due today.`)).toBeVisible()
+  await page.getByRole('button', { name: 'Back to today and upcoming' }).click()
+  await expect(row(gym)).toBeVisible()
+
+  // Due this week: the finished one and the one just moved here.
+  await page.goto('/goals')
+  const card = page.getByRole('heading', { name: goalTitle }).locator('xpath=ancestor::div[contains(@class, "rounded-xl")][1]')
+  await expect(card).toContainText(/This week\s*Tasks 1 of [234]/)
+  await expectNoViolations(page)
+
+  const { tasks } = (await api(page, '/tasks?limit=500')).data
+  for (const task of tasks.filter((t: { goalId: string }) => t.goalId === goalId)) await api(page, `/tasks/${task.id}`, { method: 'DELETE' })
+  await api(page, `/goals/${goalId}`, { method: 'DELETE' })
+})
+
+test('a task ticked just before the app closes is still ticked when it opens again', async ({ page }) => {
+  const title = `Send invoice ${Date.now()}`
+  const due = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`
+  // The demo account is never saved on the device.
+  await signOut(page)
+  await registerViaUi(page)
+  const { id } = (await api(page, '/tasks', { method: 'POST', body: { title, dueDate: due, priority: 'HIGH' } })).data.task
+  await page.reload()
+  const tick = page.getByRole('button', { name: `Mark "${title}" as done` })
+  await expect(tick).toBeVisible()
+  // Until the unticked task is saved on this device, for the next time it opens.
+  await expect.poll(() => page.evaluate(async () => {
+    // Opening it first would create it without the app's store.
+    if (!(await indexedDB.databases()).some(db => db.name === 'keyval-store')) return ''
+    return new Promise<string>(resolve => {
+      const open = indexedDB.open('keyval-store')
+      open.onsuccess = () => {
+        const read = open.result.transaction('keyval').objectStore('keyval').get('growthtracker-cache')
+        read.onsuccess = () => { open.result.close(); resolve(JSON.stringify(read.result ?? null)) }
+      }
+    })
+  }), { timeout: 10_000 }).toContain(title)
+
+  // Sent, and no longer waiting here, so only the server knows about it.
+  await tick.click()
+  await page.waitForFunction(() => !Object.keys(localStorage).some(key => key.startsWith('growthtracker-checkins')), undefined, { polling: 20 })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Today\'s Tasks' })).toBeVisible()
+  await expect(tick).toHaveCount(0)
+  await api(page, `/tasks/${id}`, { method: 'DELETE' })
 })

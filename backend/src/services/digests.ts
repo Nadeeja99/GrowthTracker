@@ -3,6 +3,7 @@
 import { prisma } from '../config/database';
 import { addDays, dateKeyInZone, dateOnly, minutesIntoDayInZone, startOfDayInZone } from '../utils/dates';
 import { isPlannedOn } from '../utils/habits';
+import { stillToDo } from '../utils/series';
 import { logger } from '../utils/logger';
 import { PushMessage, sendToUser } from './push';
 import { clip } from './ai/data';
@@ -17,7 +18,7 @@ const KEEP_DELIVERIES_DAYS = 30;
 export interface DayOverview {
   /** Unfinished time blocks today, earliest first. */
   blocks: Array<{ title: string; time: string }>;
-  /** Open tasks due today or overdue. */
+  /** Open tasks due today or overdue, without repeating ones that count as missed. */
   tasksDue: number;
   /** Daily habits planned for today and not done yet. */
   habitsLeft: string[];
@@ -67,9 +68,7 @@ async function dayOverview(userId: string, timezone: string, now: Date): Promise
       select: { title: true, startTime: true },
       orderBy: { startTime: 'asc' },
     }),
-    prisma.task.count({
-      where: { userId, status: { in: ['PENDING', 'IN_PROGRESS'] }, dueDate: { lt: dateOnly(addDays(todayKey, 1)) } },
-    }),
+    stillToDo(userId, todayKey).then(where => prisma.task.count({ where: { ...where, dueDate: { lt: dateOnly(addDays(todayKey, 1)) } } })),
     prisma.habit.findMany({
       where: { userId, frequency: 'DAILY', completions: { none: { date: today } } },
       select: { name: true, daysOfWeek: true },

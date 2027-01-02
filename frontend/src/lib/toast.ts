@@ -5,6 +5,8 @@ export interface Toast {
   id: number;
   kind: 'error' | 'success';
   message: string;
+  /** One thing to do about it, such as undoing it. */
+  action?: { label: string; onSelect: () => void };
 }
 
 const AUTO_DISMISS_MS = 6000;
@@ -17,10 +19,10 @@ const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach(listener => listener());
 
-function push(kind: Toast['kind'], message: string) {
+function push(kind: Toast['kind'], message: string, action?: Toast['action']) {
   // Collapse repeats (e.g. several requests failing while offline).
-  if (toasts.some(t => t.kind === kind && t.message === message)) return;
-  const toast = { id: nextId++, kind, message };
+  if (!action && toasts.some(t => t.kind === kind && t.message === message)) return;
+  const toast = { id: nextId++, kind, message, action };
   toasts = [...toasts.slice(-3), toast];
   emit();
   setTimeout(() => dismiss(toast.id), AUTO_DISMISS_MS);
@@ -33,7 +35,7 @@ export function dismiss(id: number) {
 
 export const toast = {
   error: (message: string) => push('error', message),
-  success: (message: string) => push('success', message),
+  success: (message: string, action?: Toast['action']) => push('success', message, action),
 };
 
 export const toastStore = {

@@ -60,7 +60,8 @@ export interface Task {
   title: string;
   description?: string;
   priority: 'high' | 'medium' | 'low';
-  status: 'todo' | 'in-progress' | 'completed';
+  /** 'missed' is the user's own choice; missedIds() also finds repeating ones whose day has passed. */
+  status: 'todo' | 'in-progress' | 'completed' | 'missed';
   dueDate?: string;
   createdAt: string;
   completedAt?: string;

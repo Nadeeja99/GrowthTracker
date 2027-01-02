@@ -87,6 +87,12 @@ describe('task mapping', () => {
     expect(payload.priority).toBe('HIGH');
   });
 
+  it('keeps a missed task missed, both ways', () => {
+    const row = { id: '1', title: 't', priority: 'MEDIUM' as const, status: 'CANCELLED' as const, createdAt: '', updatedAt: '' };
+    expect(mapBackendTaskToFrontend(row).status).toBe('missed');
+    expect(mapFrontendTaskUpdateToBackend({ status: 'missed' })).toEqual({ status: 'CANCELLED' });
+  });
+
   it('clears a due date with null and unlinks a goal with null', () => {
     expect(mapFrontendTaskUpdateToBackend({ dueDate: '', goalId: '' })).toEqual({ dueDate: null, goalId: null });
   });

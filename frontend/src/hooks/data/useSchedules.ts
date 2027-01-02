@@ -10,7 +10,8 @@ import {
   mapFrontendActivityUpdateToBackend,
 } from '@/lib/scheduleMapper';
 import { withPendingBlocks } from '@/lib/checkIns';
-import type { SeriesScope } from '@/lib/series';
+import { toast } from '@/lib/toast';
+import { repeatedMessage, type SeriesScope } from '@/lib/series';
 
 export type ActivityInput = Omit<ScheduleActivity, 'id' | 'taskTitle'>;
 
@@ -67,6 +68,21 @@ export function useScheduleMutations() {
     },
   });
 
+  // Saves a block and sets the days it repeats on from now on.
+  const repeat = useMutation({
+    meta: { action: 'save the recurring blocks' },
+    mutationFn: ({ id, updates, repeatDates }: { id: string; updates: Partial<ScheduleActivity>; repeatDates: string[] }) => {
+      const current = queryClient.getQueryData<ScheduleActivity[]>(queryKeys.schedules)?.find(a => a.id === id);
+      const { timeZone: timezone } = Intl.DateTimeFormat().resolvedOptions();
+      return apiClient.updateSchedule(id, { ...mapFrontendActivityUpdateToBackend(updates, current?.date), repeatDates, timezone });
+    },
+    onSuccess: (res, { repeatDates }) => {
+      toast.success(repeatedMessage(res.data!.schedule.title, repeatDates));
+      refreshRisks();
+      return refetch();
+    },
+  });
+
   const remove = useMutation({
     meta: { action: 'delete the time block' },
     mutationFn: ({ id, scope }: { id: string; scope?: SeriesScope }) => apiClient.deleteSchedule(id, scope),
@@ -77,5 +93,5 @@ export function useScheduleMutations() {
     },
   });
 
-  return { create, createMany, update, remove };
+  return { create, createMany, update, repeat, remove };
 }

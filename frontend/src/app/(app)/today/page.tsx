@@ -12,6 +12,7 @@ import { useTasks } from '@/hooks/data/useTasks';
 import { useHabits } from '@/hooks/data/useHabits';
 import { useCheckIns } from '@/hooks/data/useCheckIns';
 import { useReflections, useSaveReflection } from '@/hooks/data/useReflections';
+import { useTaskHandlers } from '@/hooks/useTaskHandlers';
 import { toDateKey } from '@/lib/dates';
 import { useCoach } from '@/hooks/data/useCoach';
 
@@ -26,6 +27,7 @@ export default function TodayPage() {
   const habits = useHabits();
   const reflections = useReflections();
   const checkIn = useCheckIns();
+  const taskHandlers = useTaskHandlers();
   const saveReflection = useSaveReflection();
 
   const status = combineQueries(goals, schedules, tasks, habits, reflections);
@@ -45,7 +47,7 @@ export default function TodayPage() {
       habits={habits.data ?? []}
       dailyRating={reflections.data?.find(r => r.date === today) ?? null}
       onActivityStatusChange={checkIn.block}
-      onTaskStatusChange={checkIn.task}
+      {...taskHandlers}
       onCompleteHabit={(id, date) => {
         if (!habits.data?.find(h => h.id === id)?.completedToday) checkIn.habit(id, date);
       }}

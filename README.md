@@ -67,21 +67,25 @@ Five areas, one loop: **plan** the week, **do** the day, **review** it, and **le
 
 ### Today
 - Today's time blocks, daily habits and due tasks in one place, each with a one-tap **Focus** button
+- Couldn't do a task? **Mark it as missed**, move it to another day or delete it, from the same list
 - Daily review: performance, energy and mood (1–5) plus notes, saved to your account
 - 7-day completion strip and weekly hours per goal (planned target vs. actual)
 
 ### Plan
 - **Tasks** with saved subtasks, tags, priority (low / medium / high), due dates, estimates and goal links
-- **Repeating tasks**: pick the weekdays and an end date, and each date becomes an ordinary task with its own due date. The list shows what's due and the next one, with the rest a tap away. Change or delete **only this one, or this and all upcoming** (recurring blocks too); finished ones are never touched
+- **Repeating tasks**: pick the weekdays and an end date, and each date becomes an ordinary task with its own due date. Change or delete **only this one, or this and all upcoming** (recurring blocks too), **change the days or end date later**, or make an existing task repeat; finished ones are never touched
+- **Missed, not piling up**: a repeating task is overdue for one day (or until its next one is due), then moves behind **View missed**, where it can still be done late. One-time tasks stay overdue until you deal with them. Notifications and the AI features follow the same rule
+- **A short task list**: what's due **Today**, then what's **Upcoming**. A repeating task takes one line, with its other dates a tap away
 - **Likely to slip**: upcoming blocks you'd probably miss, going by your own record, say so with the reason ("You often miss evening blocks"), on Plan and Today. See [how it works](#skip-risk-how-the-model-works).
 - **Estimate suggestions**: type an estimate and see how long tasks like it usually take *you*, with a range ("about 1h 25m; 8 in 10 take between 1h 10m and 1h 50m"), from your own finished, timed tasks. One tap uses it. See [how it works](#estimate-suggestions-how-the-model-works).
 - **Timeline**: week calendar and hour-by-hour day view of time blocks; block statuses pending, in-progress, completed, skipped, rescheduled
 - **Schedule a task** straight onto the timeline (prefilled block linked to the task)
-- **Recurring time blocks**: date range + weekdays, created in a single bulk request
+- **Recurring time blocks**: date range + weekdays, created in a single bulk request. Like repeating tasks, their days and end date can change later, and a single block can start repeating
 
 ### Goals
 - Description, target date, colour, weekly/daily hour targets and priority
 - **Milestones** break a goal down and drive its progress
+- **This week** shows the goal's tasks and habits done against planned ("Tasks 2 of 3 · Habits 4 of 6"), beside its hours rather than mixed into them
 - Weekly hours and streaks are derived from completed blocks and focus sessions (focus inside a planned block replaces the block's planned time, so nothing is counted twice)
 
 ### Habits
@@ -531,11 +535,11 @@ How it works and what to expect:
 | PUT/DELETE | `/api/milestones/:id` | Update / delete a milestone |
 | GET/POST | `/api/tasks` | List / create tasks |
 | POST | `/api/tasks/repeating` | Create one task per due date, up to 100, as a series |
-| GET/PUT/DELETE | `/api/tasks/:id` | Get / update / delete a task (incl. full subtask list and tags). `?scope=upcoming` also changes the unfinished ones after it in its series |
+| GET/PUT/DELETE | `/api/tasks/:id` | Get / update / delete a task (incl. full subtask list and tags). `?scope=upcoming` also changes the unfinished ones after it in its series. On PUT, `repeatDates` sets when this task and the ones after it are due |
 | PATCH | `/api/tasks/:id/subtasks/:subtaskId` | Toggle or rename one subtask |
 | GET/POST | `/api/schedules` | List / create schedule activities |
 | POST | `/api/schedules/bulk` | Create up to 200 blocks at once (recurring schedules) |
-| GET/PUT/DELETE | `/api/schedules/:id` | Get / update / delete an activity (`?scope=upcoming`, as for tasks) |
+| GET/PUT/DELETE | `/api/schedules/:id` | Get / update / delete an activity (`?scope=upcoming` and `repeatDates`, as for tasks) |
 | GET/POST | `/api/habits` | List habits (with the last year of completions) / create |
 | GET/PUT/DELETE | `/api/habits/:id` | Get / update / delete a habit |
 | POST | `/api/habits/:id/complete` | Log a habit completion for today |

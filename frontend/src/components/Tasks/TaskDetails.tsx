@@ -4,7 +4,7 @@ import React from 'react';
 import { X, Edit, Trash2, CheckSquare, Square, Calendar, Flag, Clock } from 'lucide-react';
 import { Task, Goal } from '@/types';
 import { cn } from '@/lib/utils';
-import { daysUntil, dueLabel, lengthLabel, parseDateKey } from '@/lib/dates';
+import { daysUntil, dueLabel, lengthLabel, parseDateKey, toDateKey } from '@/lib/dates';
 import { useDialog } from '@/hooks/useDialog';
 
 /** "Estimated 1h · logged 1h 15m", or whichever half is known. */
@@ -16,6 +16,8 @@ function timeSummary(estimated?: number | null, logged?: number) {
 
 interface TaskDetailsProps {
   task: Task;
+  /** Marked as missed, or a repeating one whose day has passed. */
+  missed: boolean;
   /** Absent for a task that isn't linked to one. */
   goal?: Goal;
   onClose: () => void;
@@ -28,6 +30,7 @@ interface TaskDetailsProps {
 
 export function TaskDetails({
   task,
+  missed,
   goal,
   onClose,
   onEdit,
@@ -55,6 +58,7 @@ export function TaskDetails({
       case 'in-progress':
         return 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300';
       case 'todo':
+      case 'missed':
         return 'bg-gray-100 text-gray-700 dark:bg-gray-700/50 dark:text-gray-300';
     }
   };
@@ -85,8 +89,10 @@ export function TaskDetails({
     }
   };
 
-  const getDueDateText = (dueDate: string) =>
-    dueLabel(dueDate, parseDateKey(dueDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }));
+  const getDueDateText = (dueDate: string) => {
+    const date = parseDateKey(dueDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    return missed || task.status === 'completed' ? date : dueLabel(dueDate, date);
+  };
 
   const completedSubTasks = task.subtasks.filter(st => st.completed).length;
   const totalSubTasks = task.subtasks.length;
@@ -152,9 +158,9 @@ export function TaskDetails({
                 
                 <span className={cn(
                   'px-3 py-1 rounded-full text-sm font-medium',
-                  getStatusColor(task.status)
+                  getStatusColor(missed ? 'missed' : task.status)
                 )}>
-                  {task.status.replace('-', ' ')}
+                  {missed ? 'missed' : task.status.replace('-', ' ')}
                 </span>
               </div>
             </div>
@@ -207,7 +213,7 @@ export function TaskDetails({
                   <Calendar className="w-5 h-5 text-gray-500 dark:text-gray-400" />
                   <span className={cn(
                     "font-medium",
-                    getDueDateColor(task.dueDate)
+                    missed || task.status === 'completed' ? 'text-gray-900 dark:text-white' : getDueDateColor(task.dueDate)
                   )}>
                     {getDueDateText(task.dueDate)}
                   </span>
@@ -345,7 +351,7 @@ export function TaskDetails({
             </div>
 
             {/* Quick Actions */}
-            <div className="flex items-center justify-center space-x-3 pt-4 border-t border-gray-200 dark:border-gray-700">
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-4 border-t border-gray-200 dark:border-gray-700">
               <button
                 onClick={() => onStatusChange('todo')}
                 className={cn(
@@ -379,6 +385,14 @@ export function TaskDetails({
               >
                 Mark as Completed
               </button>
+              {!missed && task.status !== 'completed' && task.dueDate && task.dueDate <= toDateKey() && (
+                <button
+                  onClick={() => onStatusChange('missed')}
+                  className="px-4 py-2 rounded-lg font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                >
+                  Mark as Missed
+                </button>
+              )}
             </div>
           </div>
         </div>

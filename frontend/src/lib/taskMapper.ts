@@ -5,7 +5,7 @@ const STATUS_MAP: Record<string, Task['status']> = {
   PENDING: 'todo',
   IN_PROGRESS: 'in-progress',
   COMPLETED: 'completed',
-  CANCELLED: 'todo',
+  CANCELLED: 'missed',
 };
 
 const PRIORITY_MAP: Record<string, Task['priority']> = {
@@ -18,6 +18,7 @@ const STATUS_TO_BACKEND: Record<Task['status'], 'PENDING' | 'IN_PROGRESS' | 'COM
   todo: 'PENDING',
   'in-progress': 'IN_PROGRESS',
   completed: 'COMPLETED',
+  missed: 'CANCELLED',
 };
 
 const PRIORITY_TO_BACKEND: Record<Task['priority'], BackendPriority> = {

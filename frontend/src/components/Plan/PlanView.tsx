@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { CalendarDays, Plus, RotateCcw } from 'lucide-react';
-import { Goal, ScheduleActivity, SubTask, Task } from '@/types';
+import { Goal, ScheduleActivity, Task } from '@/types';
 import { cn } from '@/lib/utils';
 import { toDateKey } from '@/lib/dates';
 import { FocusTarget } from '@/contexts/FocusContext';
@@ -11,24 +11,21 @@ import { DailySchedule } from '@/components/Schedule/DailySchedule';
 import { ActivityForm } from '@/components/Schedule/ActivityForm';
 import { RecurringScheduleForm } from '@/components/Schedule/RecurringScheduleForm';
 import { TaskManager } from '@/components/Tasks/TaskManager';
+import type { TaskHandlers } from '@/components/Tasks/useTaskDialogs';
 import { useAskScope, useConfirm } from '@/components/ui/ConfirmDialog';
-import { SeriesScope, changedFields, laterRepeats, upcomingBlocks } from '@/lib/series';
+import { SeriesScope, blockDates, changedFields, groupTasks, moveNote, upcomingBlocks } from '@/lib/series';
 import { PlanWeekButton } from '@/components/AI/PlanWeekDialog';
 
 type ActivityInput = Omit<ScheduleActivity, 'id' | 'taskTitle'>;
 
-interface PlanViewProps {
+interface PlanViewProps extends TaskHandlers {
   goals: Goal[];
   tasks: Task[];
   activities: ScheduleActivity[];
-  /** With due dates, it repeats: one task for each. */
-  onCreateTask: (task: Omit<Task, 'id' | 'createdAt'>, dueDates?: string[]) => void;
-  onUpdateTask: (taskId: string, updates: Partial<Task>, scope?: SeriesScope) => void;
-  onDeleteTask: (taskId: string, scope?: SeriesScope) => void;
-  onUpdateSubTask: (taskId: string, subTaskId: string, updates: Partial<SubTask>) => void;
   onCreateActivity: (activity: ActivityInput) => void;
   onCreateActivities: (activities: ActivityInput[]) => Promise<void>;
-  onUpdateActivity: (activityId: string, updates: Partial<ScheduleActivity>, scope?: SeriesScope) => void;
+  /** With repeat dates, they become the days it and the ones after it are on. */
+  onUpdateActivity: (activityId: string, updates: Partial<ScheduleActivity>, scope?: SeriesScope, repeatDates?: string[]) => void;
   onDeleteActivity: (activityId: string, scope?: SeriesScope) => void;
   onActivityStatusChange: (activityId: string, status: ScheduleActivity['status']) => void;
   onStartFocus: (target: FocusTarget) => void;
@@ -74,8 +71,8 @@ export function PlanView(props: PlanViewProps) {
   const confirm = useConfirm();
   const askScope = useAskScope();
 
-  // Counted as the list shows them: later repeats wait behind the next one.
-  const openTasks = tasks.filter(t => t.status !== 'completed');
+  // What the tasks tab counts: what needs doing today.
+  const dueToday = groupTasks(tasks).today.length;
 
   const close = () => setModal(null);
   const editActivity = (activity: ScheduleActivity) => setModal({ type: 'activity', activity });
@@ -84,7 +81,7 @@ export function PlanView(props: PlanViewProps) {
     setModal({ type: 'activity', initialValues: { title: task.title, taskId: task.id, goalId: task.goalId, date: selectedDate } });
   };
 
-  const submitActivity = async (data: ActivityInput) => {
+  const submitActivity = async (data: ActivityInput, repeatDates?: string[]) => {
     const block = modal?.type === 'activity' ? modal.activity : undefined;
     if (!block) {
       props.onCreateActivity(data);
@@ -92,17 +89,25 @@ export function PlanView(props: PlanViewProps) {
       return;
     }
     const { date, startTime, endTime, ...changes } = changedFields<ScheduleActivity>(block, data);
+    if (repeatDates) {
+      // The form has already said this is for all of them. The dates say which
+      // days, so only a new clock time is sent.
+      const newTime = startTime !== undefined || endTime !== undefined;
+      props.onUpdateActivity(block.id, { ...changes, ...(newTime && { startTime: data.startTime, endTime: data.endTime }) }, 'upcoming', repeatDates);
+      close();
+      return;
+    }
     const moved = date !== undefined || startTime !== undefined || endTime !== undefined;
     // A time means nothing without its day, so the three are sent together.
     const updates = { ...changes, ...(moved && { date: data.date, startTime: data.startTime, endTime: data.endTime }) };
-    const upcoming = upcomingBlocks(activities, block);
+    const upcoming = upcomingBlocks(activities, block).length;
     let scope: SeriesScope | null = 'one';
     // How one block went says nothing about the others, so status never asks.
     if (upcoming && Object.keys(updates).some(key => key !== 'status')) {
       scope = await askScope({
         title: 'This block repeats',
         message: date !== undefined
-          ? 'Upcoming ones would move by the same number of days. Finished ones stay as they are.'
+          ? moveNote(block.date, data.date)
           : 'Finished ones stay as they are.',
         verb: 'Change',
         upcoming,
@@ -116,7 +121,7 @@ export function PlanView(props: PlanViewProps) {
   const deleteActivity = async (block: ScheduleActivity) => {
     const title = `Delete “${block.title}”?`;
     const message = 'This can’t be undone.';
-    const upcoming = upcomingBlocks(activities, block);
+    const upcoming = upcomingBlocks(activities, block).length;
     const scope = upcoming
       ? await askScope({ title, message, verb: 'Delete', upcoming, destructive: true })
       : (await confirm({ title, message })) && 'one';
@@ -166,7 +171,7 @@ export function PlanView(props: PlanViewProps) {
           className="mt-4 xl:hidden"
           value={pane}
           onChange={setPane}
-          options={[{ id: 'timeline', label: 'Timeline' }, { id: 'tasks', label: `Tasks (${openTasks.length - laterRepeats(openTasks).hidden.size})` }]}
+          options={[{ id: 'timeline', label: 'Timeline' }, { id: 'tasks', label: dueToday ? `Tasks (${dueToday} today)` : 'Tasks' }]}
         />
       </div>
 
@@ -205,6 +210,7 @@ export function PlanView(props: PlanViewProps) {
             tasks={tasks}
             onCreateTask={props.onCreateTask}
             onUpdateTask={props.onUpdateTask}
+            onMoveTask={props.onMoveTask}
             onDeleteTask={props.onDeleteTask}
             onUpdateSubTask={props.onUpdateSubTask}
             onScheduleTask={scheduleTask}
@@ -223,7 +229,7 @@ export function PlanView(props: PlanViewProps) {
           onSubmit={submitActivity}
           onCancel={close}
           onDelete={modal.activity && (() => deleteActivity(modal.activity!))}
-          upcoming={modal.activity && upcomingBlocks(activities, modal.activity)}
+          otherDates={modal.activity && blockDates(activities, modal.activity)}
           isMobile={isMobile}
         />
       )}

@@ -1,15 +1,16 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Save, CheckSquare, Square, Plus, Trash2, Flag, Repeat } from 'lucide-react';
+import { X, Save, CheckSquare, Square, Plus, Trash2, Flag } from 'lucide-react';
 import { Task, Goal, SubTask } from '@/types';
 import { cn } from '@/lib/utils';
 import { submitOnModEnter } from '@/lib/forms';
-import { addDaysToKey, parseDateKey, toDateKey } from '@/lib/dates';
-import { MAX_REPEATS, repeatDates, shortDate } from '@/lib/series';
+import { toDateKey } from '@/lib/dates';
+import { MAX_REPEATS, type OtherDates } from '@/lib/series';
 import { useDialog } from '@/hooks/useDialog';
 import { RepeatsNote } from '@/components/ui/RepeatsNote';
-import { WeekdayPicker } from '@/components/ui/WeekdayPicker';
+import { RepeatFields, RepeatUntil } from '@/components/ui/RepeatFields';
+import { useRepeat } from '@/hooks/useRepeat';
 import { EstimateSuggestion } from './EstimateSuggestion';
 
 const PRIORITY_TO_API = { low: 'LOW', medium: 'MEDIUM', high: 'HIGH' } as const;
@@ -26,9 +27,9 @@ export function parseEstimate(text: string): number | null | 'invalid' {
 interface TaskFormProps {
   goals: Goal[];
   task?: Task | null;
-  /** For a repeating task: how many come after it. */
-  upcoming?: number;
-  /** With due dates, the new task repeats: one for each. */
+  /** For a repeating task: the other dates in its series. */
+  otherDates?: OtherDates;
+  /** With due dates, the task repeats: one for each. */
   onSubmit: (task: Omit<Task, 'id' | 'createdAt'>, dueDates?: string[]) => void;
   onCancel: () => void;
   isMobile: boolean;
@@ -37,7 +38,7 @@ interface TaskFormProps {
 export function TaskForm({
   goals,
   task,
-  upcoming,
+  otherDates = { upcoming: [], taken: [] },
   onSubmit,
   onCancel,
   isMobile
@@ -58,21 +59,12 @@ export function TaskForm({
   const [estimate, setEstimate] = useState(() => (task?.estimatedTime ? String(task.estimatedTime) : ''));
   const minutes = parseEstimate(estimate);
 
-  // Repeating (new tasks only): which weekdays, and until when. Until they're
-  // chosen, they follow the start date: that weekday, for four weeks.
-  const [repeats, setRepeats] = useState(false);
-  const [chosenDays, setChosenDays] = useState<number[] | null>(null);
-  const [chosenUntil, setChosenUntil] = useState<string | null>(null);
   const start = formData.dueDate;
-  const days = chosenDays ?? (start ? [parseDateKey(start).getDay()] : []);
-  const until = chosenUntil ?? (start ? addDaysToKey(start, 27) : '');
-  const dueDates = repeats ? repeatDates(start, until, days) : [];
-
-  const toggleRepeats = () => {
-    if (!repeats && !start) setFormData(prev => ({ ...prev, dueDate: toDateKey() }));
-    setRepeats(!repeats);
-    setErrors(prev => ({ ...prev, repeat: '' }));
-  };
+  const repeat = useRepeat({
+    start,
+    max: MAX_REPEATS.tasks,
+    item: task ? { date: task.dueDate, repeats: !!task.seriesId, ...otherDates } : undefined,
+  });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [newTag, setNewTag] = useState('');
@@ -90,16 +82,8 @@ export function TaskForm({
     if (minutes === 'invalid') {
       newErrors.estimate = 'Enter whole minutes, from 1 to 1440';
     }
-    if (repeats) {
-      if (!start || !until) newErrors.repeat = 'Choose a start and an end date';
-      else if (until < start) newErrors.repeat = 'The end date must be after the start';
-      else if (!days.length) newErrors.repeat = 'Choose at least one day';
-      else if (!dueDates.length) newErrors.repeat = 'None of those days fall between the two dates';
-      else if (dueDates.length > MAX_REPEATS.tasks) newErrors.repeat = `That’s ${dueDates.length} tasks. Choose fewer days or an earlier end date, for ${MAX_REPEATS.tasks} at most.`;
-    }
-
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return repeat.validate('task') && Object.keys(newErrors).length === 0;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -109,7 +93,7 @@ export function TaskForm({
       // reordering items never reassigns an id to a different subtask.
       // An emptied estimate on an existing task is cleared (null); otherwise left out.
       const estimatedTime = typeof minutes === 'number' ? minutes : task?.estimatedTime ? null : undefined;
-      if (repeats) onSubmit({ ...formData, status: 'todo', estimatedTime }, dueDates);
+      if (repeat.on) onSubmit({ ...formData, dueDate: repeat.dates[0], status: task ? formData.status : 'todo', estimatedTime }, repeat.dates);
       else onSubmit({ ...formData, estimatedTime });
     }
   };
@@ -192,7 +176,7 @@ export function TaskForm({
                 <h2 id="task-form-title" className="text-xl font-semibold text-gray-900 dark:text-white">
                   {task ? 'Edit Task' : 'Create Task'}
                 </h2>
-                {task?.seriesId && <RepeatsNote upcoming={upcoming} />}
+                {task?.seriesId && <RepeatsNote upcoming={otherDates.upcoming.length} />}
               </div>
             </div>
             <button aria-label="Close"
@@ -305,31 +289,18 @@ export function TaskForm({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    {repeats ? 'Starts' : 'Due Date (Optional)'}
+                    {repeat.on ? 'Starts' : 'Due Date (Optional)'}
                   </label>
-                  <input aria-label={repeats ? 'Starts' : 'Due date'}
+                  <input aria-label={repeat.on ? 'Starts' : 'Due date'}
                     type="date"
                     value={formData.dueDate}
-                    onChange={(e) => { handleInputChange('dueDate', e.target.value); setErrors(prev => ({ ...prev, repeat: '' })); }}
+                    onChange={(e) => { handleInputChange('dueDate', e.target.value); repeat.clearError(); }}
                     className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   />
                 </div>
 
-                {repeats ? (
-                  <div>
-                    <label htmlFor="task-until" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                      Repeat Until
-                    </label>
-                    <input
-                      id="task-until"
-                      type="date"
-                      value={until}
-                      min={start}
-                      onChange={(e) => { setChosenUntil(e.target.value); setErrors(prev => ({ ...prev, repeat: '' })); }}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
-                ) : (
+                {repeat.on && <RepeatUntil repeat={repeat} start={start} />}
+                {(task || !repeat.on) && (
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                       Status
@@ -342,43 +313,14 @@ export function TaskForm({
                       <option value="todo">To Do</option>
                       <option value="in-progress">In Progress</option>
                       <option value="completed">Completed</option>
+                      {task?.status === 'missed' && <option value="missed">Missed</option>}
                     </select>
                   </div>
                 )}
               </div>
 
-              {!task && (
-                <div className={cn('rounded-lg border p-3', repeats ? 'border-blue-200 dark:border-blue-700 space-y-4' : 'border-gray-200 dark:border-gray-600')}>
-                  <label className="flex items-center gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={repeats}
-                      onChange={toggleRepeats}
-                      className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-2 focus:ring-blue-500"
-                    />
-                    <span className="flex items-center gap-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">
-                      <Repeat className="w-4 h-4" aria-hidden="true" />
-                      Repeat this task
-                    </span>
-                  </label>
-                  {repeats && (
-                    <>
-                      <WeekdayPicker
-                        value={days}
-                        onChange={next => { setChosenDays(next); setErrors(prev => ({ ...prev, repeat: '' })); }}
-                        error={errors.repeat}
-                      />
-                      {!errors.repeat && dueDates.length > 0 && (
-                        <p aria-live="polite" className="text-sm text-gray-600 dark:text-gray-300">
-                          <strong className="font-semibold text-gray-900 dark:text-white">{dueDates.length} {dueDates.length === 1 ? 'task' : 'tasks'}</strong>
-                          {dueDates.length === 1
-                            ? `, due ${shortDate(dueDates[0])}.`
-                            : `, from ${shortDate(dueDates[0])} to ${shortDate(dueDates[dueDates.length - 1])}. Each has its own due date and is ticked off separately.`}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
+              {task?.status !== 'completed' && (
+                <RepeatFields repeat={repeat} noun="task" onToggle={() => { if (!start) handleInputChange('dueDate', toDateKey()); }} />
               )}
             </div>
 
@@ -544,7 +486,7 @@ export function TaskForm({
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors flex items-center space-x-2"
               >
                 <Save className="w-4 h-4" />
-                <span>{task ? 'Update Task' : dueDates.length > 1 ? `Create ${dueDates.length} Tasks` : 'Create Task'}</span>
+                <span>{task ? (repeat.dates.length > 1 ? `Update ${repeat.dates.length} Tasks` : 'Update Task') : repeat.dates.length > 1 ? `Create ${repeat.dates.length} Tasks` : 'Create Task'}</span>
               </button>
             </div>
           </form>

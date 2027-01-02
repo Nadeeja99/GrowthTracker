@@ -6,7 +6,7 @@ import { apiClient, BackendTask } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { withPendingTasks } from '@/lib/checkIns';
 import { toast } from '@/lib/toast';
-import type { SeriesScope } from '@/lib/series';
+import { repeatedMessage, type SeriesScope } from '@/lib/series';
 import { mapBackendTaskToFrontend, mapFrontendTaskToBackend, mapFrontendTaskUpdateToBackend } from '@/lib/taskMapper';
 
 export function useTasks() {
@@ -59,6 +59,18 @@ export function useTaskMutations() {
     },
   });
 
+  // Saves a task and sets the dates it repeats on from now on.
+  const repeat = useMutation({
+    meta: { action: 'save the repeating task' },
+    mutationFn: ({ id, updates, repeatDates }: { id: string; updates: Partial<Task>; repeatDates: string[] }) =>
+      apiClient.updateTask(id, { ...mapFrontendTaskUpdateToBackend(updates), repeatDates }),
+    onSuccess: (res, { repeatDates }) => {
+      toast.success(repeatedMessage(res.data!.task.title, repeatDates));
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules }); // blocks of removed ones lose their task link
+      return refetch();
+    },
+  });
+
   const remove = useMutation({
     meta: { action: 'delete the task' },
     mutationFn: ({ id, scope }: { id: string; scope?: SeriesScope }) => apiClient.deleteTask(id, scope),
@@ -69,5 +81,5 @@ export function useTaskMutations() {
     },
   });
 
-  return { create, createRepeating, update, remove };
+  return { create, createRepeating, update, repeat, remove };
 }

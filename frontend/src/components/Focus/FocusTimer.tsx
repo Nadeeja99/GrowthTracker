@@ -6,7 +6,7 @@ import { FocusSession, Goal, Task } from '@/types';
 import { useFocus } from '@/contexts/FocusContext';
 import { toDateKey } from '@/lib/dates';
 import { cn } from '@/lib/utils';
-import { taskChoices } from '@/lib/series';
+import { taskChoices, tasksToDo } from '@/lib/series';
 
 interface FocusTimerProps {
   goals: Goal[];
@@ -57,7 +57,7 @@ export function FocusTimer({ goals, tasks, focusSessions }: FocusTimerProps) {
   const circumference = 2 * Math.PI * 120;
   const dashOffset = circumference * (1 - progress);
 
-  const activeTasks = tasks.filter(t => t.status !== 'completed');
+  const activeTasks = tasksToDo(tasks, selectedTaskId);
   const goalTasks = selectedGoalId ? activeTasks.filter(t => t.goalId === selectedGoalId) : activeTasks;
 
   return (

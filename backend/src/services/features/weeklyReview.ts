@@ -7,6 +7,7 @@ import { prisma } from '../../config/database';
 import { HttpError } from '../../utils/httpError';
 import { addDays, dateKeyInZone, dateOnly, startOfDayInZone } from '../../utils/dates';
 import { habitPlan } from '../../utils/habits';
+import { stillToDo } from '../../utils/series';
 import { clip, dataBlock, goalTimeMs, hours } from '../ai/data';
 import { assertAiReady } from '../ai/request';
 import { generateStructured } from '../ai/structured';
@@ -88,6 +89,7 @@ Review the user's week from the data: what went well, what slipped, and patterns
 - Patterns must connect two things in the data (e.g. energy scores and skipped blocks, or weekdays and focus time), with the evidence. With fewer than 3 daily reviews, only note patterns that are very clear.
 - Priorities are for next week, concrete enough to become tasks, and tied to goals that are behind target where possible. Use goal ids exactly as given.
 - A habit with "plannedDays" is only meant for those days; the other days are planned rest, not misses.
+- "overdueTasks" can still be done. "missedTasks" had their day this week and it passed: note a repeated miss as a slip or a pattern, but don't ask for them to be caught up.
 - Tone: supportive and honest, like a good coach. Plain sentences, no emoji.
 - The week may still be in progress ("daysSoFar" < 7); judge it fairly.`;
 
@@ -97,8 +99,9 @@ export async function buildWeekData(user: User, weekStart: string, now = new Dat
   const start = startOfDayInZone(weekStart, tz);
   const end = new Date(Math.min(startOfDayInZone(addDays(weekStart, 7), tz).getTime(), now.getTime()));
   const previousStart = startOfDayInZone(addDays(weekStart, -7), tz);
+  const asOf = dateKeyInZone(end, tz);
 
-  const [goals, blocks, focus, tasksDone, overdue, habits, reflections] = await Promise.all([
+  const [goals, blocks, focus, tasksDone, overdue, undone, habits, reflections] = await Promise.all([
     prisma.goal.findMany({ where: { userId: user.id, status: 'ACTIVE' }, take: 20, orderBy: { createdAt: 'asc' } }),
     prisma.schedule.findMany({
       where: { userId: user.id, startTime: { gte: previousStart, lt: end } },
@@ -113,10 +116,21 @@ export async function buildWeekData(user: User, weekStart: string, now = new Dat
       select: { title: true, completedAt: true },
       take: 30,
     }),
+    stillToDo(user.id, asOf).then(where => prisma.task.findMany({
+      where: { ...where, dueDate: { lt: dateOnly(asOf) } },
+      select: { id: true, title: true },
+      orderBy: { dueDate: 'desc' },
+      take: 100,
+    })),
+    // Repeating ones not done on their day, and any the user marked as missed.
     prisma.task.findMany({
-      where: { userId: user.id, status: { in: ['PENDING', 'IN_PROGRESS'] }, dueDate: { lt: dateOnly(dateKeyInZone(end, tz)) } },
-      select: { title: true },
-      take: 5,
+      where: {
+        userId: user.id,
+        dueDate: { gte: dateOnly(weekStart), lt: dateOnly(asOf) },
+        OR: [{ status: 'CANCELLED' }, { seriesId: { not: null }, status: { not: 'COMPLETED' } }],
+      },
+      select: { id: true, title: true },
+      orderBy: { dueDate: 'asc' },
     }),
     prisma.habit.findMany({
       where: { userId: user.id },
@@ -151,6 +165,12 @@ export async function buildWeekData(user: User, weekStart: string, now = new Dat
     });
   }
 
+  const canStillBeDone = new Set(overdue.map(t => t.id));
+  const missed = new Map<string, number>();
+  for (const { id, title } of undone) {
+    if (!canStillBeDone.has(id)) missed.set(title, (missed.get(title) ?? 0) + 1);
+  }
+
   const data = {
     week: { start: weekStart, end: addDays(weekStart, 6), daysSoFar: days.length, timezone: tz },
     goals: goals.map(g => ({
@@ -164,7 +184,8 @@ export async function buildWeekData(user: User, weekStart: string, now = new Dat
     })),
     days,
     tasksCompleted: tasksDone.slice(0, 10).map(t => clip(t.title, 80)),
-    overdueTasks: overdue.map(t => clip(t.title, 80)),
+    overdueTasks: overdue.slice(0, 5).map(t => clip(t.title, 80)),
+    missedTasks: [...missed].slice(0, 10).map(([title, times]) => ({ title: clip(title, 80), times })),
     habits: habits.map(h => ({
       name: clip(h.name, 80),
       ...habitPlan(h),

@@ -4,7 +4,7 @@
 import { prisma } from '../../config/database';
 import { addDays, dateKeyInZone, startOfDayInZone } from '../../utils/dates';
 import { habitPlan } from '../../utils/habits';
-import { firstOfEachSeries } from '../../utils/series';
+import { firstOfEachSeries, stillToDo } from '../../utils/series';
 import { clip, goalTimeMs, hours } from '../ai/data';
 
 const HISTORY_DAYS = 7;
@@ -42,13 +42,13 @@ export async function buildCoachContext(userId: string, timezone: string, now = 
       orderBy: { startTime: 'asc' },
       take: 300,
     }),
-    prisma.task.findMany({
-      where: { userId, status: { in: ['PENDING', 'IN_PROGRESS'] } },
+    stillToDo(userId, todayKey).then(where => prisma.task.findMany({
+      where,
       select: { title: true, priority: true, dueDate: true, estimatedTime: true, goalId: true, status: true, seriesId: true },
       // Soonest first, so a long run of repeats can't push out what's due.
       orderBy: { dueDate: { sort: 'asc', nulls: 'last' } },
       take: 500,
-    }),
+    })),
     prisma.habit.findMany({
       where: { userId },
       include: { completions: { where: { date: { gte: new Date(`${addDays(todayKey, -(HISTORY_DAYS - 1))}T00:00:00Z`) } }, select: { date: true } } },
