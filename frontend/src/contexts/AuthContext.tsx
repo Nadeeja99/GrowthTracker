@@ -73,6 +73,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await restoreCache(queryClient, saved.id);
         openCheckIns(saved.id);
         showPendingCheckIns(queryClient);
+        // The saved copy can miss what was done on another device, or just before
+        // the app closed, so it's shown at once but always refreshed. Comes last:
+        // applying check-ins marks the data as new.
+        void queryClient.invalidateQueries({ refetchType: 'none' });
         if (cancelled) return;
         setUser(saved);
         setIsLoading(false);

@@ -28,6 +28,12 @@ describe('toast store', () => {
     unsubscribe();
   });
 
+  it('keeps alike ones that can each be undone', () => {
+    const undo = [vi.fn(), vi.fn()];
+    undo.forEach(onSelect => toast.success('Marked', { label: 'Undo', onSelect }));
+    expect(toastStore.getSnapshot().map(t => t.action?.onSelect)).toEqual(undo);
+  });
+
   it('keeps at most four toasts', () => {
     for (let i = 0; i < 6; i++) toast.success(`saved ${i}`);
     expect(toastStore.getSnapshot().map(t => t.message)).toEqual(['saved 2', 'saved 3', 'saved 4', 'saved 5']);

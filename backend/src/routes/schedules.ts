@@ -57,6 +57,55 @@ async function updateUpcoming(tx: Prisma.TransactionClient, block: SeriesBlock, 
   return others.length;
 }
 
+// Puts a block on exactly these days from now on, whether or not it repeated
+// before, at its own clock time. The block itself takes the first day. Of the
+// ones after it still to be done, those on a day that stays are kept, the rest
+// are deleted, and the missing days are added as copies. Done, skipped and
+// earlier ones aren't touched, and their days aren't added again.
+async function updateWithRepeatDates(
+  tx: Prisma.TransactionClient, block: SeriesBlock, data: UpdateScheduleInput, [first, ...dates]: string[], timezone: string
+) {
+  const where = upcomingAfter(block);
+  const others = where ? await tx.schedule.findMany({ where, select: { id: true, startTime: true }, orderBy: { startTime: 'asc' } }) : [];
+  const settled = block.seriesId
+    ? await tx.schedule.findMany({ where: { userId: block.userId, seriesId: block.seriesId, id: { notIn: [block.id, ...others.map(b => b.id)] } }, select: { startTime: true } })
+    : [];
+  const missing = new Set(dates);
+  const surplus = others.filter(other => !missing.delete(dateKeyInZone(other.startTime, timezone)));
+  settled.forEach(b => missing.delete(dateKeyInZone(b.startTime, timezone)));
+  await tx.schedule.deleteMany({ where: { id: { in: surplus.map(b => b.id) } } });
+  const alsoChanged = await updateUpcoming(tx, block, data, timezone);
+
+  const start = data.startTime ? new Date(data.startTime) : block.startTime;
+  const length = (data.endTime ? new Date(data.endTime) : block.endTime).getTime() - start.getTime();
+  const minutes = minutesIntoDayInZone(start, timezone);
+  const times = (day: string) => {
+    const startTime = zonedTimeToInstant(day, minutes, timezone);
+    return { startTime, endTime: new Date(startTime.getTime() + length) };
+  };
+  const seriesId = block.seriesId ?? (dates.length ? randomUUID() : null);
+  const { title, description, notes, allDay, recurring, goalId, taskId, userId } =
+    await tx.schedule.update({ where: { id: block.id }, data: { ...blockChanges(data), ...times(first), seriesId } });
+  await tx.schedule.createMany({
+    data: [...missing].map(day => ({ title, description, notes, allDay, recurring, goalId, taskId, userId, seriesId, ...times(day) })),
+  });
+  return { alsoChanged, added: missing.size, removed: surplus.length };
+}
+
+const blockChanges = (data: UpdateScheduleInput) => ({
+  title: data.title,
+  description: data.description,
+  startTime: data.startTime ? new Date(data.startTime) : undefined,
+  endTime: data.endTime ? new Date(data.endTime) : undefined,
+  allDay: data.allDay,
+  recurring: data.recurring,
+  status: data.status,
+  notes: data.notes,
+  actualTimeSpent: data.actualTimeSpent,
+  goal: relationUpdate(data.goalId),
+  task: relationUpdate(data.taskId),
+}) satisfies Prisma.ScheduleUpdateInput;
+
 const scheduleInclude = {
   goal: { select: { id: true, title: true } },
   task: { select: { id: true, title: true, status: true } },
@@ -167,10 +216,12 @@ router.get('/:id', async (req: AuthRequest, res) => {
   res.json({ success: true, data: { schedule } });
 });
 
+// Update a block; ?scope=upcoming also changes the ones after it in its series,
+// and so does repeatDates, which sets the days they're all on.
 router.put('/:id', async (req: AuthRequest, res) => {
   const { id } = req.params;
   const userId = req.user!.id;
-  const validatedData = updateScheduleSchema.parse(req.body);
+  const { repeatDates, timezone = req.user!.timezone, ...validatedData } = updateScheduleSchema.parse(req.body);
   const { scope } = seriesScopeSchema.parse(req.query);
 
   const existing = await prisma.schedule.findFirst({ where: { id, userId } });
@@ -181,34 +232,26 @@ router.put('/:id', async (req: AuthRequest, res) => {
 
   await assertRelationsOwned(userId, validatedData);
 
-  const change = {
-    where: { id },
-    data: {
-      title: validatedData.title,
-      description: validatedData.description,
-      startTime: validatedData.startTime ? new Date(validatedData.startTime) : undefined,
-      endTime: validatedData.endTime ? new Date(validatedData.endTime) : undefined,
-      allDay: validatedData.allDay,
-      recurring: validatedData.recurring,
-      status: validatedData.status,
-      notes: validatedData.notes,
-      actualTimeSpent: validatedData.actualTimeSpent,
-      goal: relationUpdate(validatedData.goalId),
-      task: relationUpdate(validatedData.taskId),
-    },
-    include: scheduleInclude,
-  };
-  const { updatedSchedule, alsoChanged } = await prisma.$transaction(async tx => ({
-    alsoChanged: scope === 'upcoming' ? await updateUpcoming(tx, existing, validatedData, req.user!.timezone) : 0,
-    updatedSchedule: await tx.schedule.update(change),
-  }));
+  if (repeatDates && ['COMPLETED', 'SKIPPED'].includes(existing.status)) {
+    return res.status(400).json({ success: false, error: 'This block is finished. Change the next one instead.' });
+  }
 
-  logger.info('Schedule updated', { scheduleId: id, userId, alsoChanged });
+  const { schedule, ...counts } = await prisma.$transaction(async tx => {
+    const counts = repeatDates
+      ? await updateWithRepeatDates(tx, existing, validatedData, repeatDates, timezone)
+      : { alsoChanged: scope === 'upcoming' ? await updateUpcoming(tx, existing, validatedData, timezone) : 0 };
+    const schedule = repeatDates
+      ? await tx.schedule.findUniqueOrThrow({ where: { id }, include: scheduleInclude })
+      : await tx.schedule.update({ where: { id }, data: blockChanges(validatedData), include: scheduleInclude });
+    return { schedule, ...counts };
+  });
+
+  logger.info('Schedule updated', { scheduleId: id, userId, ...counts });
 
   res.json({
     success: true,
     message: 'Schedule updated successfully',
-    data: { schedule: updatedSchedule, alsoChanged },
+    data: { schedule, ...counts },
   });
 });
 

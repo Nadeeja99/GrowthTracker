@@ -156,9 +156,12 @@ export const createTaskSchema = z.object({
   subtasks: subtaskListSchema.optional(),
 });
 
+// The dates something repeats on: in order, each once.
+const repeatDatesSchema = (max: number) => z.array(dateKeySchema.refine(isRealDay, 'No such date')).min(1).max(max).transform(dates => [...new Set(dates)].sort());
+
 // A repeating task: one task per due date, otherwise identical.
 export const createRepeatingTaskSchema = createTaskSchema.omit({ dueDate: true, status: true }).extend({
-  dueDates: z.array(dateKeySchema.refine(isRealDay, 'No such date')).min(1).max(100).transform(dates => [...new Set(dates)].sort()),
+  dueDates: repeatDatesSchema(100),
 });
 
 // Whether a change to something repeating is for it alone, or also for the
@@ -181,6 +184,8 @@ export const updateTaskSchema = z.object({
   goalId: z.string().optional().nullable(),
   tags: tagsSchema.optional(),
   subtasks: subtaskListSchema.optional(),
+  // When this task and the ones after it are due from now on. Replaces dueDate.
+  repeatDates: repeatDatesSchema(100).optional(),
 });
 
 export const updateSubtaskSchema = z.object({
@@ -229,6 +234,10 @@ export const updateScheduleSchema = z.object({
   actualTimeSpent: z.number().min(0).optional(),
   goalId: z.string().optional().nullable(),
   taskId: z.string().optional().nullable(),
+  // The days this block and the ones after it are on from now on, at its clock
+  // time in `timezone` (the browser's; else the one in the profile).
+  repeatDates: repeatDatesSchema(200).optional(),
+  timezone: timeZoneSchema.optional(),
 });
 
 // Weekdays a daily habit is planned for, 0 (Sunday) to 6. All seven is the same

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { prisma } from '../../config/database';
 import { HttpError } from '../../utils/httpError';
 import { addDays, dateKeyInZone, startOfDayInZone, zonedTimeToInstant } from '../../utils/dates';
-import { firstOfEachSeries } from '../../utils/series';
+import { firstOfEachSeries, stillToDo } from '../../utils/series';
 import { clip, dataBlock, goalTimeMs, hours } from '../ai/data';
 import { assertAiReady } from '../ai/request';
 import { generateStructured } from '../ai/structured';
@@ -163,12 +163,12 @@ export async function generateWeekPlan(user: User, weekStart: string, window: { 
       orderBy: { startTime: 'asc' },
     }),
     prisma.focusSession.findMany({ where: { userId: user.id, startedAt: { gte: start, lt: end } }, select: { goalId: true, scheduleId: true, durationSeconds: true } }),
-    prisma.task.findMany({
-      where: { userId: user.id, status: { in: ['PENDING', 'IN_PROGRESS'] } },
+    stillToDo(user.id, todayKey).then(where => prisma.task.findMany({
+      where,
       select: { title: true, dueDate: true, estimatedTime: true, goalId: true, priority: true, seriesId: true, _count: { select: { subtasks: true } } },
       orderBy: { dueDate: 'asc' },
       take: 500,
-    }),
+    })),
     prisma.reflection.findMany({
       where: { userId: user.id, date: { gte: new Date(`${addDays(todayKey, -14)}T00:00:00Z`) } },
       select: { date: true, energy: true, performance: true },

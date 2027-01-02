@@ -5,7 +5,7 @@ import { X, Save, RotateCcw, Calendar, CheckSquare, ChevronRight } from 'lucide-
 import { Goal, ScheduleActivity, Task } from '@/types';
 import { cn } from '@/lib/utils';
 import { addDaysToKey, toDateKey } from '@/lib/dates';
-import { MAX_REPEATS, repeatDates, taskChoices } from '@/lib/series';
+import { MAX_REPEATS, tasksToDo, repeatDates, taskChoices } from '@/lib/series';
 import { submitOnModEnter } from '@/lib/forms';
 import { useDialog } from '@/hooks/useDialog';
 import { WeekdayPicker } from '@/components/ui/WeekdayPicker';
@@ -41,10 +41,7 @@ export function RecurringScheduleForm({ goals, tasks, onSubmit, onCancel, isMobi
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showPreview, setShowPreview] = useState(false);
 
-  const availableTasks = tasks.filter(t =>
-    t.status !== 'completed' &&
-    (!goalId || !t.goalId || t.goalId === goalId)
-  );
+  const availableTasks = tasksToDo(tasks, taskId).filter(t => !goalId || !t.goalId || t.goalId === goalId);
 
   const previewDates = useMemo(
     () => repeatDates(startDate, endDate, selectedDays),

@@ -587,7 +587,9 @@ class ApiClient {
     goalId?: string | null;
     tags?: string[];
     subtasks?: SubtaskWritePayload[];
-  }, scope: SeriesScope = 'one'): Promise<ApiResponse<{ task: BackendTask }>> {
+    /** When this task and the ones after it are due from now on. */
+    repeatDates?: string[];
+  }, scope: SeriesScope = 'one'): Promise<ApiResponse<{ task: BackendTask; added?: number; removed?: number }>> {
     return this.request(`/tasks/${id}${scopeQuery(scope)}`, { method: 'PUT', body: JSON.stringify(taskData) });
   }
 
@@ -625,6 +627,9 @@ class ApiClient {
     actualTimeSpent?: number;
     goalId?: string | null;
     taskId?: string | null;
+    /** The days this block and the ones after it are on from now on, as seen in `timezone`. */
+    repeatDates?: string[];
+    timezone?: string;
   }, scope: SeriesScope = 'one'): Promise<ApiResponse<{ schedule: BackendSchedule }>> {
     return this.request(`/schedules/${id}${scopeQuery(scope)}`, { method: 'PUT', body: JSON.stringify(scheduleData) });
   }

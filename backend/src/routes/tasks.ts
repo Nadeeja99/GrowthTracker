@@ -85,6 +85,36 @@ async function updateUpcoming(tx: Prisma.TransactionClient, task: SeriesTask, da
   return ids.length;
 }
 
+// Makes a task repeat on exactly these dates from now on, whether or not it
+// repeated before. The task itself takes the first date. Of the unfinished ones
+// after it, those on a date that stays are kept (with their progress), the rest
+// are deleted, and the missing dates are added as copies. Finished ones and
+// earlier ones aren't touched, and their dates aren't added again. Runs after
+// the task's own changes are saved.
+async function setRepeatDates(tx: Prisma.TransactionClient, task: SeriesTask, [first, ...dates]: string[]) {
+  const where = upcomingAfter(task);
+  const others = where ? await tx.task.findMany({ where, select: { id: true, dueDate: true }, orderBy: { dueDate: 'asc' } }) : [];
+  const settled = task.seriesId
+    ? await tx.task.findMany({ where: { userId: task.userId, seriesId: task.seriesId, id: { notIn: [task.id, ...others.map(t => t.id)] } }, select: { dueDate: true } })
+    : [];
+  const key = (t: { dueDate: Date | null }) => t.dueDate?.toISOString().slice(0, 10) ?? '';
+  const missing = new Set(dates);
+  const surplus = others.filter(other => !missing.delete(key(other)));
+  settled.forEach(t => missing.delete(key(t)));
+  await tx.task.deleteMany({ where: { id: { in: surplus.map(t => t.id) } } });
+
+  const seriesId = task.seriesId ?? (dates.length ? randomUUID() : null);
+  const source = await tx.task.update({ where: { id: task.id }, data: { seriesId, dueDate: dateOnly(first) }, include: taskInclude });
+  const { title, description, priority, estimatedTime, goalId, userId } = source;
+  const created = await tx.task.createManyAndReturn({
+    data: [...missing].map(date => ({ title, description, priority, estimatedTime, goalId, userId, seriesId, dueDate: dateOnly(date) })),
+    select: { id: true },
+  });
+  await tx.taskTag.createMany({ data: created.flatMap(({ id }) => source.tags.map(({ name }) => ({ name, userId, taskId: id }))) });
+  await tx.subtask.createMany({ data: created.flatMap(({ id }) => source.subtasks.map(({ title, position }) => ({ title, position, taskId: id }))) });
+  return { added: created.length, removed: surplus.length };
+}
+
 // All routes require authentication
 router.use(authenticate);
 
@@ -211,12 +241,14 @@ router.get('/:id', async (req: AuthRequest, res) => {
   });
 });
 
-// Update a task; ?scope=upcoming also changes the unfinished ones after it in its series
+// Update a task; ?scope=upcoming also changes the unfinished ones after it in
+// its series, and so does repeatDates, which sets when they're all due.
 router.put('/:id', async (req: AuthRequest, res) => {
   const { id } = req.params;
   const userId = req.user!.id;
-  const validatedData = updateTaskSchema.parse(req.body);
+  const { repeatDates, ...validatedData } = updateTaskSchema.parse(req.body);
   const { scope } = seriesScopeSchema.parse(req.query);
+  if (repeatDates) delete validatedData.dueDate;
 
   const task = await prisma.task.findFirst({
     where: { id, userId }
@@ -233,6 +265,13 @@ router.put('/:id', async (req: AuthRequest, res) => {
     await assertGoalOwned(userId, validatedData.goalId);
   }
 
+  if (repeatDates && task.status === 'COMPLETED') {
+    return res.status(400).json({
+      success: false,
+      error: 'This task is finished. Change the next one instead.'
+    });
+  }
+
   // Keep the original completion time when a completed task is re-saved;
   // clear it when the task is reopened so completion analytics stay correct.
   let completedAt: Date | null | undefined;
@@ -245,8 +284,9 @@ router.put('/:id', async (req: AuthRequest, res) => {
   }
 
   let alsoChanged = 0;
+  let repeat: { added: number; removed: number } | undefined;
   const updatedTask = await prisma.$transaction(async tx => {
-    if (scope === 'upcoming') alsoChanged = await updateUpcoming(tx, task, validatedData);
+    if (scope === 'upcoming' || repeatDates) alsoChanged = await updateUpcoming(tx, task, validatedData);
     if (validatedData.tags !== undefined) {
       await tx.taskTag.deleteMany({ where: { taskId: id } });
       await tx.taskTag.createMany({ data: validatedData.tags.map(name => ({ name, userId, taskId: id })) });
@@ -255,7 +295,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
       await syncSubtasks(tx, id, validatedData.subtasks);
     }
 
-    return tx.task.update({
+    const saved = await tx.task.update({
       where: { id },
       data: {
         title: validatedData.title,
@@ -270,14 +310,17 @@ router.put('/:id', async (req: AuthRequest, res) => {
       },
       include: taskInclude
     });
+    if (!repeatDates) return saved;
+    repeat = await setRepeatDates(tx, task, repeatDates);
+    return tx.task.findUniqueOrThrow({ where: { id }, include: taskInclude });
   });
 
-  logger.info('Task updated', { taskId: id, userId, alsoChanged });
+  logger.info('Task updated', { taskId: id, userId, alsoChanged, ...repeat });
 
   res.json({
     success: true,
     message: 'Task updated successfully',
-    data: { task: updatedTask, alsoChanged }
+    data: { task: updatedTask, alsoChanged, ...repeat }
   });
 });
 

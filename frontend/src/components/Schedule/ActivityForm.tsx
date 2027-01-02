@@ -5,10 +5,12 @@ import { X, Save, Calendar, Clock, CheckSquare, Trash2 } from 'lucide-react';
 import { Goal, ScheduleActivity, Task } from '@/types';
 import { cn } from '@/lib/utils';
 import { toDateKey } from '@/lib/dates';
-import { taskChoices } from '@/lib/series';
+import { MAX_REPEATS, tasksToDo, taskChoices, type OtherDates } from '@/lib/series';
 import { submitOnModEnter } from '@/lib/forms';
 import { useDialog } from '@/hooks/useDialog';
 import { RepeatsNote } from '@/components/ui/RepeatsNote';
+import { RepeatFields, RepeatUntil } from '@/components/ui/RepeatFields';
+import { useRepeat } from '@/hooks/useRepeat';
 
 interface ActivityFormProps {
   goals: Goal[];
@@ -16,12 +18,13 @@ interface ActivityFormProps {
   activity?: ScheduleActivity | null;
   /** Prefill for a new block, e.g. when scheduling an existing task. */
   initialValues?: Partial<Pick<ScheduleActivity, 'title' | 'goalId' | 'taskId' | 'date'>>;
-  onSubmit: (activity: Omit<ScheduleActivity, 'id' | 'taskTitle'>) => void;
+  /** With dates, it repeats on them: this block takes the first. */
+  onSubmit: (activity: Omit<ScheduleActivity, 'id' | 'taskTitle'>, repeatDates?: string[]) => void;
   onCancel: () => void;
   /** Shown when editing an existing block. */
   onDelete?: () => void;
-  /** For a repeating block: how many come after it. */
-  upcoming?: number;
+  /** For a repeating block: the other dates in its series. */
+  otherDates?: OtherDates;
   isMobile: boolean;
 }
 
@@ -31,7 +34,7 @@ const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
   return `${hour.toString().padStart(2, '0')}:${minute}`;
 });
 
-export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, onCancel, onDelete, upcoming, isMobile }: ActivityFormProps) {
+export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, onCancel, onDelete, otherDates = { upcoming: [], taken: [] }, isMobile }: ActivityFormProps) {
   const dialogRef = useDialog<HTMLDivElement>(onCancel);
   // The form mounts fresh each time it opens, so props only seed initial state.
   const [formData, setFormData] = useState(() => activity
@@ -56,7 +59,11 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
         status: 'pending' as ScheduleActivity['status'],
       });
   const [errors, setErrors] = useState<Record<string, string>>({});
-
+  const repeat = useRepeat({
+    start: formData.date,
+    max: MAX_REPEATS.blocks,
+    item: activity ? { date: activity.date, repeats: !!activity.seriesId, ...otherDates } : undefined,
+  });
 
   const handleTaskChange = (taskId: string) => {
     const task = tasks.find(t => t.id === taskId);
@@ -78,7 +85,7 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
       if (s >= e2) e.endTime = 'End time must be after start time';
     }
     setErrors(e);
-    return Object.keys(e).length === 0;
+    return repeat.validate('block') && Object.keys(e).length === 0;
   };
 
   const handleSubmit = (evt: React.FormEvent) => {
@@ -90,10 +97,10 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
         title: formData.title.trim(),
         startTime: formData.startTime,
         endTime: formData.endTime,
-        date: formData.date,
+        date: repeat.on ? repeat.dates[0] : formData.date,
         notes: formData.notes.trim() || undefined,
         status: formData.status,
-      });
+      }, repeat.on ? repeat.dates : undefined);
     }
   };
 
@@ -111,10 +118,7 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
   };
 
   // Tasks available for linking: not completed, and belong to selected goal (or have no goal)
-  const availableTasks = tasks.filter(t =>
-    t.status !== 'completed' &&
-    (!formData.goalId || !t.goalId || t.goalId === formData.goalId)
-  );
+  const availableTasks = tasksToDo(tasks, formData.taskId).filter(t => !formData.goalId || !t.goalId || t.goalId === formData.goalId);
 
   const duration = (() => {
     const s = new Date(`2000-01-01T${formData.startTime}`);
@@ -139,7 +143,7 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
                 <h2 id="activity-form-title" className="text-xl font-semibold text-gray-900 dark:text-white">
                   {activity ? 'Edit Activity' : 'Add Activity'}
                 </h2>
-                {activity?.seriesId && <RepeatsNote upcoming={upcoming} />}
+                {activity?.seriesId && <RepeatsNote upcoming={otherDates.upcoming.length} />}
               </div>
             </div>
             <button aria-label="Close" onClick={onCancel} className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
@@ -230,13 +234,13 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
             </div>
 
             {/* Date + Times */}
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Date</label>
-                <input aria-label="Date"
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="col-span-2 sm:col-span-1">
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">{repeat.on ? 'First day' : 'Date'}</label>
+                <input aria-label={repeat.on ? 'First day' : 'Date'}
                   type="date"
                   value={formData.date}
-                  onChange={e => set('date', e.target.value)}
+                  onChange={e => { set('date', e.target.value); repeat.clearError(); }}
                   className="w-full px-2 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 />
                 {errors.date && <p className="text-red-600 dark:text-red-400 text-xs mt-1">{errors.date}</p>}
@@ -269,6 +273,11 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
                 <Clock className="w-3.5 h-3.5" />
                 Duration: <strong className="text-gray-700 dark:text-gray-300">{duration}</strong>
               </div>
+            )}
+
+            {/* Repeats (edit only: new ones have their own form) */}
+            {activity && activity.status !== 'completed' && activity.status !== 'skipped' && (
+              <RepeatFields repeat={repeat} noun="block"><RepeatUntil repeat={repeat} start={formData.date} /></RepeatFields>
             )}
 
             {/* Status (edit only) */}
@@ -319,7 +328,7 @@ export function ActivityForm({ goals, tasks, activity, initialValues, onSubmit, 
               </button>
               <button type="submit" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors flex items-center space-x-2">
                 <Save className="w-4 h-4" />
-                <span>{activity ? 'Update' : 'Add Activity'}</span>
+                <span>{!activity ? 'Add Activity' : repeat.dates.length > 1 ? `Update ${repeat.dates.length} blocks` : 'Update'}</span>
               </button>
             </div>
           </form>

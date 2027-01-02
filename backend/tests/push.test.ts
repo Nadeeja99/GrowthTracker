@@ -262,12 +262,17 @@ describe('running digests', () => {
     await prisma.schedule.create({
       data: { userId: user.id, title: 'Tomorrow', startTime: new Date('2026-11-09T19:00:00Z'), endTime: new Date('2026-11-09T20:00:00Z') }, // 00:30 next day
     });
+    // The missed one doesn't count: only what's still to do.
+    await prisma.task.createMany({
+      data: ['2026-11-02', '2026-11-09'].map(date => ({ userId: user.id, title: 'Review budget', seriesId: 'budget', dueDate: new Date(`${date}T00:00:00Z`) })),
+    });
 
     await runDigests(COLOMBO_MORNING);
 
     expect(sent).toHaveLength(1);
-    expect(sent[0].message.body).toBe('1 time block, starting with AWS study at 08:00.');
+    expect(sent[0].message.body).toBe('1 time block, starting with AWS study at 08:00. 1 task due.');
     await prisma.schedule.deleteMany({ where: { userId: user.id } });
+    await prisma.task.deleteMany({ where: { userId: user.id } });
   });
 
   it('only sends each digest once a day', async () => {

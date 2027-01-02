@@ -8,7 +8,8 @@ import { useDeviceDetection } from '@/hooks/useDeviceDetection';
 import { useGoalsWithStats } from '@/hooks/data/useGoals';
 import { useScheduleMutations, useSchedules } from '@/hooks/data/useSchedules';
 import { useCheckIns } from '@/hooks/data/useCheckIns';
-import { useTaskMutations, useTasks } from '@/hooks/data/useTasks';
+import { useTasks } from '@/hooks/data/useTasks';
+import { useTaskHandlers } from '@/hooks/useTaskHandlers';
 
 export default function PlanPage() {
   const { isMobile } = useDeviceDetection();
@@ -16,7 +17,7 @@ export default function PlanPage() {
   const goals = useGoalsWithStats();
   const tasks = useTasks();
   const schedules = useSchedules();
-  const t = useTaskMutations();
+  const taskHandlers = useTaskHandlers();
   const s = useScheduleMutations();
   const checkIn = useCheckIns();
 
@@ -29,17 +30,10 @@ export default function PlanPage() {
       goals={goals.data}
       tasks={tasks.data ?? []}
       activities={schedules.data ?? []}
-      onCreateTask={(task, dueDates) => (dueDates ? t.createRepeating.mutate({ task, dueDates }) : t.create.mutate(task))}
-      onUpdateTask={(id, updates, scope) => {
-        const keys = Object.keys(updates);
-        if (keys.length === 1 && updates.status) checkIn.task(id, updates.status);
-        else t.update.mutate({ id, updates, scope });
-      }}
-      onDeleteTask={(id, scope) => t.remove.mutate({ id, scope })}
-      onUpdateSubTask={(taskId, subtaskId, updates) => checkIn.subtask(taskId, subtaskId, !!updates.completed)}
+      {...taskHandlers}
       onCreateActivity={activity => s.create.mutate(activity)}
       onCreateActivities={async list => { await s.createMany.mutateAsync(list); }}
-      onUpdateActivity={(id, updates, scope) => s.update.mutate({ id, updates, scope })}
+      onUpdateActivity={(id, updates, scope, repeatDates) => (repeatDates ? s.repeat.mutate({ id, updates, repeatDates }) : s.update.mutate({ id, updates, scope }))}
       onDeleteActivity={(id, scope) => s.remove.mutate({ id, scope })}
       onActivityStatusChange={checkIn.block}
       onStartFocus={focusOn}

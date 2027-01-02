@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import {
-  Sun, CheckCircle2, Circle, Clock, Target, Repeat,
+  Sun, CheckCircle2, Circle, Clock, Repeat,
   ChevronRight, Play, XCircle, SkipForward, Flame, Timer, Check
 } from 'lucide-react';
 import { Goal, ScheduleActivity, Task, Habit, DailyRating } from '@/types';
@@ -11,20 +11,20 @@ import { WeeklyOverview } from './WeeklyOverview';
 import { GoalProgress } from './GoalProgress';
 import { toDateKey } from '@/lib/dates';
 import { isForToday } from '@/lib/habitSchedule';
-import { latestDue } from '@/lib/series';
+import type { TaskHandlers } from '@/components/Tasks/useTaskDialogs';
+import { TodayTasks } from './TodayTasks';
 import { FocusTarget } from '@/contexts/FocusContext';
 import { CoachCard } from '@/components/Coach/CoachCard';
 import { SlipRiskNote } from '@/components/Schedule/SlipRiskNote';
 import { useSkipRisks } from '@/hooks/data/useSkipRisk';
 
-interface TodayViewProps {
+interface TodayViewProps extends TaskHandlers {
   goals: Goal[];
   activities: ScheduleActivity[];
   tasks: Task[];
   habits: Habit[];
   dailyRating: DailyRating | null;
   onActivityStatusChange: (id: string, status: ScheduleActivity['status']) => void;
-  onTaskStatusChange: (id: string, status: Task['status']) => void;
   onCompleteHabit: (id: string, date: string) => void;
   onSaveDailyRating: (rating: Omit<DailyRating, 'date'>) => Promise<void>;
   onNavigate: (href: string) => void;
@@ -66,12 +66,12 @@ export function TodayView({
   habits,
   dailyRating,
   onActivityStatusChange,
-  onTaskStatusChange,
   onCompleteHabit,
   onSaveDailyRating,
   onNavigate,
   onStartFocus,
   isMobile,
+  ...taskHandlers
 }: TodayViewProps) {
   const today = toDateKey();
   const now = new Date();
@@ -82,13 +82,6 @@ export function TodayView({
   const todayActivities = activities
     .filter(a => a.date === today)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
-
-  // A repeating task shows once, however many times it was missed.
-  const dueTasks = latestDue(tasks.filter(t =>
-    t.status !== 'completed' && (
-      !t.dueDate || t.dueDate.split('T')[0] <= today
-    )
-  )).slice(0, 5);
 
   const dailyHabits = habits.filter(h => isForToday(h));
 
@@ -286,69 +279,7 @@ export function TodayView({
         </div>
       )}
 
-      {/* Due Tasks */}
-      {dueTasks.length > 0 && (
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 md:p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-              <Target className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-              Tasks Due
-            </h2>
-            <button
-              onClick={() => onNavigate('/plan')}
-              className="text-sm text-blue-600 dark:text-blue-400 flex items-center gap-1 hover:underline"
-            >
-              All tasks <ChevronRight className="w-3 h-3" />
-            </button>
-          </div>
-          <div className="space-y-2">
-            {dueTasks.map(({ task, earlier }) => {
-              const isOverdue = task.dueDate && task.dueDate.split('T')[0] < today;
-              return (
-                <div key={task.id} className="flex items-center gap-3 p-3 rounded-lg bg-gray-50 dark:bg-gray-700/50">
-                  <button aria-label={task.status === 'completed' ? `Mark "${task.title}" as not done` : `Mark "${task.title}" as done`} aria-pressed={task.status === 'completed'}
-                    onClick={() => onTaskStatusChange(task.id, task.status === 'completed' ? 'todo' : 'completed')}
-                    className={cn(
-                      'w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-all',
-                      task.status === 'completed'
-                        ? 'bg-emerald-500 border-emerald-500 text-white'
-                        : 'border-gray-300 dark:border-gray-600 hover:border-emerald-400'
-                    )}
-                  >
-                    {task.status === 'completed' && <CheckCircle2 className="w-3 h-3" />}
-                  </button>
-                  <div className="flex-1 min-w-0">
-                    <p className={cn('text-sm font-medium text-gray-900 dark:text-white truncate', task.status === 'completed' && 'line-through text-gray-500 dark:text-gray-400')}>
-                      {task.title}
-                    </p>
-                    {task.dueDate && (
-                      <p className={cn('text-xs', isOverdue ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400')}>
-                        Due {isOverdue ? 'overdue' : task.dueDate.split('T')[0]}
-                        {earlier > 0 && <span className="text-red-600 dark:text-red-400"> · {earlier} earlier still open</span>}
-                      </p>
-                    )}
-                  </div>
-                  <span className={cn(
-                    'text-xs px-2 py-0.5 rounded font-medium flex-shrink-0',
-                    task.priority === 'high' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' :
-                    task.priority === 'medium' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300' :
-                    'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'
-                  )}>
-                    {task.priority}
-                  </span>
-                  <button
-                    onClick={() => onStartFocus({ taskId: task.id, goalId: task.goalId, label: task.title })}
-                    aria-label={`Focus on ${task.title}`}
-                    className="p-1 text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 rounded transition-colors flex-shrink-0"
-                  >
-                    <Timer className="w-4 h-4" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <TodayTasks goals={goals} tasks={tasks} isMobile={isMobile} onNavigate={onNavigate} onStartFocus={onStartFocus} {...taskHandlers} />
 
       {/* Daily Review */}
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-4 md:p-6">

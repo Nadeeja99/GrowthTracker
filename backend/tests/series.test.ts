@@ -3,7 +3,10 @@ import { join } from 'path';
 import request from 'supertest';
 import { app } from '../src/app';
 import { addDays, dateKeyInZone } from '../src/utils/dates';
-import { firstOfEachSeries } from '../src/utils/series';
+import { weekStartKey } from '../src/services/ai/time';
+import { buildCoachContext } from '../src/services/coach/context';
+import { buildWeekData } from '../src/services/features/weeklyReview';
+import { firstOfEachSeries, stillToDo } from '../src/utils/series';
 import { auth, prisma, registerUser, resetDatabase } from './helpers';
 
 let token: string;
@@ -103,6 +106,74 @@ describe('repeating tasks', () => {
     expect(await prisma.task.count({ where: { title: 'Theirs' } })).toBe(4);
   });
 
+  describe('changing when it repeats', () => {
+    const due = async () => (await list()).map(t => t.dueDate!.toISOString().slice(0, 10));
+    const repeat = (id: string, days: number[], body: object = {}, as = token) =>
+      request(app).put(`/api/tasks/${id}`).set(auth(as)).send({ ...body, repeatDates: days.map(day) });
+
+    it('keeps the dates that stay, with their progress, and adds or removes only the others', async () => {
+      await create({ goalId, tags: ['money'], estimatedTime: 30, subtasks: [{ title: 'Bank' }, { title: 'Card' }] });
+      const before = await list();
+      await prisma.task.update({ where: { id: before[0].id }, data: { status: 'COMPLETED' } });
+      await prisma.subtask.update({ where: { id: before[2].subtasks[0].id }, data: { completed: true } });
+
+      const res = await repeat(before[1].id, [7, 9, 14, 16], { title: 'Budget' });
+      expect(res.body.data).toMatchObject({ alsoChanged: 2, added: 2, removed: 1, task: { id: before[1].id, title: 'Budget' } });
+      const after = await list();
+      expect(await due()).toEqual([0, 7, 9, 14, 16].map(day));
+      expect(after.map(t => t.title)).toEqual(['Review budget', 'Budget', 'Budget', 'Budget', 'Budget']);
+      expect(new Set(after.map(t => t.seriesId)).size).toBe(1);
+      expect([after[0].id, after[1].id, after[3].id]).toEqual(before.slice(0, 3).map(t => t.id));
+      expect(after[3].subtasks.map(s => s.completed)).toEqual([true, false]);
+      for (const added of [after[2], after[4]]) {
+        expect(added).toMatchObject({ goalId, estimatedTime: 30, status: 'PENDING', completedAt: null });
+        expect(added.tags.map(t => t.name)).toEqual(['money']);
+        expect(added.subtasks.map(s => [s.title, s.completed])).toEqual([['Bank', false], ['Card', false]]);
+      }
+    });
+
+    it('doesn’t add a date again that was finished early, or is still open from before', async () => {
+      await create();
+      const [, second, third] = await list();
+      await prisma.task.update({ where: { id: third.id }, data: { status: 'COMPLETED' } });
+      const res = await repeat(second.id, [-7, 0, 7, 14, 21]);
+      // Day 0 is another open one, and day 14 is done: neither is doubled.
+      expect(res.body.data).toMatchObject({ added: 1, removed: 0 });
+      expect(await due()).toEqual([-7, 0, 7, 14, 21].map(day));
+    });
+
+    it('moves the task itself to the first date', async () => {
+      await create();
+      const [first] = await list();
+      // The date given with it is ignored: the two can't disagree.
+      await repeat(first.id, [2, 9], { dueDate: `${day(5)}T00:00:00.000Z` });
+      expect(await due()).toEqual([2, 9].map(day));
+      expect((await list())[0].id).toBe(first.id);
+    });
+
+    it('makes an ordinary task repeat, copying it without its progress', async () => {
+      const made = await request(app).post('/api/tasks').set(auth(token))
+        .send({ title: 'Call home', status: 'IN_PROGRESS', subtasks: [{ title: 'Ask about dates', completed: true }] });
+      const res = await repeat(made.body.data.task.id, [1, 8]);
+      expect(res.body.data).toMatchObject({ added: 1, removed: 0 });
+      const [first, second] = await list();
+      expect(first).toMatchObject({ status: 'IN_PROGRESS', seriesId: expect.any(String) });
+      expect(second).toMatchObject({ status: 'PENDING', seriesId: first.seriesId });
+      expect([first, second].map(t => t.subtasks[0].completed)).toEqual([true, false]);
+    });
+
+    it('refuses bad dates, finished tasks and other people’s', async () => {
+      await create();
+      const [first] = await list();
+      expect((await repeat(first.id, [])).status).toBe(400);
+      expect((await repeat(first.id, Array.from({ length: 101 }, (_, i) => i))).status).toBe(400);
+      expect((await repeat(first.id, [0, 1], {}, other)).status).toBe(404);
+      await prisma.task.update({ where: { id: first.id }, data: { status: 'COMPLETED' } });
+      expect((await repeat(first.id, [0, 1])).status).toBe(400);
+      expect(await due()).toEqual([0, 7, 14, 21].map(day));
+    });
+  });
+
   it('counts towards Insights from the day it’s due, so adding a long run doesn’t sink the completion rate', async () => {
     await create({ dueDates: [-1, 0, 7, 14, 21, 28].map(day) });
     await put((await list())[0].id, 'one', { status: 'COMPLETED' });
@@ -115,6 +186,53 @@ describe('repeating tasks', () => {
   it('shows the AI one of each series', () => {
     const tasks = [{ id: 1, seriesId: 'a' }, { id: 2, seriesId: null }, { id: 3, seriesId: 'a' }, { id: 4, seriesId: null }, { id: 5, seriesId: 'b' }];
     expect(firstOfEachSeries(tasks).map(t => t.id)).toEqual([1, 2, 4, 5]);
+  });
+});
+
+describe('what counts as missed', () => {
+  // A Wednesday at noon, so the week has days on both sides of it.
+  const wednesday = addDays(weekStartKey(today), 3);
+  const now = new Date(`${wednesday}T12:00:00Z`);
+  const on = (n: number) => new Date(`${addDays(wednesday, n)}T00:00:00Z`);
+  let userId: string;
+
+  beforeEach(async () => {
+    userId = (await prisma.user.findFirstOrThrow({ orderBy: { createdAt: 'asc' } })).id;
+    const add = (title: string, n: number | null, seriesId?: string, status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' = 'PENDING') =>
+      ({ userId, title, seriesId, status, dueDate: n === null ? null : on(n) });
+    await prisma.task.createMany({
+      data: [
+        add('One-time, late', -3), add('One-time, marked missed', -1, undefined, 'CANCELLED'), add('No date', null),
+        add('Daily', -3, 'daily'), add('Daily', -2, 'daily', 'COMPLETED'), add('Daily', -1, 'daily'), add('Daily', 0, 'daily'), add('Daily', 1, 'daily'),
+        add('Yesterday’s', -1, 'weekly'), add('Yesterday’s', 6, 'weekly'),
+        add('Two days late', -2, 'other', 'IN_PROGRESS'),
+        add('Done today', -1, 'done'), add('Done today', 0, 'done', 'COMPLETED'),
+      ],
+    });
+  });
+
+  it('keeps one-time tasks, and repeating ones for a day or until the next is due', async () => {
+    const tasks = await prisma.task.findMany({ where: await stillToDo(userId, wednesday), orderBy: [{ dueDate: 'asc' }, { title: 'asc' }] });
+    expect(tasks.map(t => [t.title, t.dueDate?.toISOString().slice(0, 10)])).toEqual([
+      ['One-time, late', addDays(wednesday, -3)], ['Yesterday’s', addDays(wednesday, -1)],
+      ['Daily', wednesday], ['Daily', addDays(wednesday, 1)], ['Yesterday’s', addDays(wednesday, 6)], ['No date', undefined],
+    ]);
+  });
+
+  it('tells the weekly review what was missed, apart from what can still be done', async () => {
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const { data } = await buildWeekData({ ...user, timezone: 'UTC' }, weekStartKey(today), now);
+    expect(data.overdueTasks).toEqual(['Yesterday’s', 'One-time, late']);
+    expect(data.missedTasks).toHaveLength(4);
+    expect(data.missedTasks).toEqual(expect.arrayContaining([
+      { title: 'Daily', times: 2 }, { title: 'Two days late', times: 1 }, { title: 'Done today', times: 1 }, { title: 'One-time, marked missed', times: 1 },
+    ]));
+  });
+
+  it('doesn’t show the coach missed ones as overdue', async () => {
+    const context = JSON.stringify(await buildCoachContext(userId, 'UTC', now));
+    for (const title of ['One-time, late', 'Yesterday’s', 'No date']) expect(context).toContain(title);
+    for (const title of ['Two days late', 'Done today', 'marked missed']) expect(context).not.toContain(title);
   });
 });
 
@@ -152,6 +270,56 @@ describe('repeating time blocks', () => {
       ['2027-04-06T17:30:00.000Z', '2027-04-06T19:00:00.000Z'],
     ]);
     expect((await list()).map(b => b.title)).toEqual(['Gym', 'Swim', 'Gym', 'Swim']);
+  });
+
+  describe('changing when it repeats', () => {
+    const repeat = (id: string, repeatDates: string[], body: object = {}, as = token) =>
+      request(app).put(`/api/schedules/${id}`).set(auth(as)).send({ repeatDates, timezone: 'Europe/Dublin', ...body });
+
+    it('keeps the days that stay, and adds or removes the others at the same clock time', async () => {
+      // Mondays at 09:00 in Dublin, which goes an hour ahead on 28 March.
+      await create(['2027-03-15T09:00:00.000Z', '2027-03-22T09:00:00.000Z', '2027-03-29T08:00:00.000Z', '2027-04-05T08:00:00.000Z']);
+      const before = await list();
+      await prisma.schedule.update({ where: { id: before[0].id }, data: { status: 'COMPLETED' } });
+      await prisma.schedule.update({ where: { id: before[3].id }, data: { status: 'SKIPPED' } });
+      const res = await repeat(before[1].id, ['2027-03-22', '2027-03-25', '2027-04-01', '2027-04-05'], {
+        title: 'Swim', notes: 'Bring a towel', startTime: '2027-03-22T18:00:00.000Z', endTime: '2027-03-22T18:30:00.000Z',
+      });
+      expect(res.body.data).toMatchObject({ added: 2, removed: 1, schedule: { id: before[1].id, title: 'Swim' } });
+      const after = await list();
+      expect(await times()).toEqual([
+        ['2027-03-15T09:00:00.000Z', '2027-03-15T10:00:00.000Z'], // done: history
+        ['2027-03-22T18:00:00.000Z', '2027-03-22T18:30:00.000Z'],
+        ['2027-03-25T18:00:00.000Z', '2027-03-25T18:30:00.000Z'],
+        ['2027-04-01T17:00:00.000Z', '2027-04-01T17:30:00.000Z'],
+        ['2027-04-05T08:00:00.000Z', '2027-04-05T09:00:00.000Z'], // skipped: not doubled
+      ]);
+      expect(after.slice(2, 4)).toEqual([2, 3].map(() => expect.objectContaining({ title: 'Swim', notes: 'Bring a towel', status: 'PENDING', seriesId: before[0].seriesId })));
+    });
+
+    it('goes by the browser’s days, and moves the block to the first', async () => {
+      // 02:00 on the 2nd and 9th in Colombo is still the evening before in UTC, the profile's zone.
+      await create(['2027-03-01T20:30:00.000Z', '2027-03-08T20:30:00.000Z']);
+      const [first, second] = await list();
+      const res = await repeat(first.id, ['2027-03-03', '2027-03-09'], { timezone: 'Asia/Colombo' });
+      expect(res.body.data).toMatchObject({ added: 0, removed: 0, alsoChanged: 1 });
+      expect((await list()).map(b => [b.id, b.startTime.toISOString()])).toEqual([[first.id, '2027-03-02T20:30:00.000Z'], [second.id, '2027-03-08T20:30:00.000Z']]);
+    });
+
+    it('makes a single block repeat, and refuses bad input', async () => {
+      const made = await request(app).post('/api/schedules').set(auth(token)).send({ title: 'Read', startTime: '2027-03-01T09:00:00.000Z', endTime: '2027-03-01T09:30:00.000Z' });
+      const { id } = made.body.data.schedule;
+      expect((await repeat(id, [])).status).toBe(400);
+      expect((await repeat(id, ['2027-02-30'])).status).toBe(400);
+      expect((await repeat(id, ['2027-03-01'], { timezone: 'Nowhere' })).status).toBe(400);
+      expect((await repeat(id, ['2027-03-01'], {}, other)).status).toBe(404);
+      expect((await repeat(id, ['2027-03-01', '2027-03-08'])).body.data.added).toBe(1);
+      const [first, second] = await list();
+      expect(first.seriesId).toEqual(expect.any(String));
+      expect(second).toMatchObject({ title: 'Read', seriesId: first.seriesId });
+      await prisma.schedule.update({ where: { id }, data: { status: 'COMPLETED' } });
+      expect((await repeat(id, ['2027-03-01'])).status).toBe(400);
+    });
   });
 
   it('deletes this and upcoming, keeping finished ones', async () => {
