@@ -42,8 +42,11 @@ test('suggests a longer estimate to someone whose tasks run over, and uses it', 
 
   await dialog.getByRole('button', { name: 'Create Task' }).click()
   await expect(dialog).toHaveCount(0)
-  const tasks = (await api(page, '/tasks')).data.tasks as Array<{ title: string; estimatedTime: number }>
-  expect(tasks.find(t => t.title === 'Record the demo video')?.estimatedTime).toBe(minutes)
+  // The form closes before the save finishes.
+  await expect.poll(async () => {
+    const tasks = (await api(page, '/tasks')).data.tasks as Array<{ title: string; estimatedTime: number }>
+    return tasks.find(t => t.title === 'Record the demo video')?.estimatedTime
+  }).toBe(minutes)
 })
 
 test('tells a new user how to get suggestions', async ({ page }) => {

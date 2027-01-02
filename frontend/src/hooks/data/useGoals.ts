@@ -5,9 +5,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Goal, GoalInput } from '@/types';
 import { apiClient, BackendGoal } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
-import { applyGoalStats, mapBackendGoalToFrontend, mapGoalInputToBackend, mapGoalUpdateToBackend } from '@/lib/goalMapper';
+import { applyGoalStats, estimatedWork, mapBackendGoalToFrontend, mapGoalInputToBackend, mapGoalUpdateToBackend } from '@/lib/goalMapper';
 import { useSchedules } from './useSchedules';
 import { useFocusSessions } from './useFocusSessions';
+import { useTasks } from './useTasks';
 
 export function useGoals() {
   return useQuery({
@@ -16,18 +17,21 @@ export function useGoals() {
   });
 }
 
-/** Goals with weekly hours and streaks derived from schedule blocks and focus sessions. */
+/** Goals with weekly hours and streaks derived from schedule blocks, focus sessions and finished tasks. */
 export function useGoalsWithStats() {
   const goals = useGoals();
   const schedules = useSchedules();
   const focus = useFocusSessions();
-  const data = useMemo(
-    () => (goals.data ?? []).map(goal => applyGoalStats(goal, schedules.data ?? [], focus.data ?? [])),
-    [goals.data, schedules.data, focus.data]
-  );
+  const tasks = useTasks();
+  const data = useMemo(() => {
+    const activities = schedules.data ?? [];
+    const sessions = focus.data ?? [];
+    const estimated = estimatedWork(tasks.data ?? [], activities, sessions);
+    return (goals.data ?? []).map(goal => applyGoalStats(goal, activities, sessions, estimated));
+  }, [goals.data, schedules.data, focus.data, tasks.data]);
   return {
     data,
-    isLoading: goals.isLoading || schedules.isLoading || focus.isLoading,
+    isLoading: goals.isLoading || schedules.isLoading || focus.isLoading || tasks.isLoading,
     // Only blocking when there's nothing to show (see combineQueries).
     error: goals.data ? null : goals.error,
     refetch: goals.refetch,

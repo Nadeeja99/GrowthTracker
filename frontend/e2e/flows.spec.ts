@@ -317,6 +317,43 @@ test('a task can be missed: marked or moved from Today, kept behind a link, and 
   await api(page, `/goals/${goalId}`, { method: 'DELETE' })
 })
 
+test('finishing a task adds its estimate to the goal’s hours, unless it was timed', async ({ page }) => {
+  const stamp = Date.now()
+  const [essay, goalTitle] = [`Write essay ${stamp}`, `English ${stamp}`]
+  const now = new Date().toISOString()
+  const due = `${now.slice(0, 10)}T00:00:00.000Z`
+  await page.goto('/today')
+  const goalId = (await api(page, '/goals', { method: 'POST', body: { title: goalTitle, targetHoursWeekly: 2 } })).data.goal.id
+  const { id } = (await api(page, '/tasks', { method: 'POST', body: { title: essay, goalId, dueDate: due, priority: 'HIGH' } })).data.task
+  await page.reload()
+  const card = page.getByRole('heading', { name: goalTitle }).locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]')
+  await expect(card).toContainText(/Hours this week\s*0\.0h \/ 2h\s*0%/)
+  await expect(card).toContainText(/This week\s*Tasks 0 of 1/)
+
+  await page.getByRole('button', { name: `Actions for ${essay}` }).click()
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+  const form = page.getByRole('dialog')
+  await form.getByLabel(/Estimate in minutes/).fill('90')
+  await expect(form.getByText('Added to your goal’s hours when you finish the task.')).toBeVisible()
+  await expectNoViolations(page)
+  await form.getByRole('button', { name: 'Update Task' }).click()
+  await page.getByRole('button', { name: `Mark "${essay}" as done` }).click()
+  await expect(card).toContainText(/1\.5h \/ 2h\s*75%/)
+  await expect(card).toContainText('Tasks 1 of 1')
+  await expectNoViolations(page)
+
+  // Timed work replaces the estimate.
+  const startedAt = new Date(Date.parse(now) - 1_800_000).toISOString()
+  await api(page, '/focus-sessions', { method: 'POST', body: { startedAt, endedAt: now, durationSeconds: 1800, plannedSeconds: 1800, completed: true, taskId: id } })
+  await page.reload()
+  await expect(card).toContainText(/0\.5h \/ 2h\s*25%/)
+  await page.goto('/goals')
+  await expect(page.getByRole('heading', { name: goalTitle }).locator('xpath=ancestor::div[contains(@class, "rounded-xl")][1]')).toContainText(/Hours this week\s*0\.5h \/ 2h/)
+
+  await api(page, `/tasks/${id}`, { method: 'DELETE' })
+  await api(page, `/goals/${goalId}`, { method: 'DELETE' })
+})
+
 test('a task ticked just before the app closes is still ticked when it opens again', async ({ page }) => {
   const title = `Send invoice ${Date.now()}`
   const due = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`

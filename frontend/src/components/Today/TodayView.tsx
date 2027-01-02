@@ -320,7 +320,7 @@ export function TodayView({
       {/* This Week */}
       <WeeklyOverview goals={goals} activities={activities} isMobile={isMobile} />
       {goals.length > 0 && (
-        <GoalProgress goals={goals} onGoalClick={() => onNavigate('/goals')} isMobile={isMobile} />
+        <GoalProgress goals={goals} tasks={tasks} habits={habits} onGoalClick={() => onNavigate('/goals')} isMobile={isMobile} />
       )}
     </div>
   );
