@@ -37,7 +37,7 @@ A full-stack planner with goals, time blocks, tasks, habits, a focus timer and a
   - you own your data: password reset by email, a full JSON export, and account deletion
 - **Tested end to end:**
   - 382 API integration tests against real Postgres, including the real OpenAI SDK against a local fake of its streaming protocol
-  - 252 unit tests
+  - 254 unit tests
   - 39 Python tests for the two models, including running both analysis notebooks
   - 68 Playwright journeys with axe-core accessibility checks, including the emailed password-reset link and using the app with the network cut
   - CI runs all of it on every push, and Vercel deploys only after CI passes

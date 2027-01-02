@@ -107,7 +107,7 @@ export function TodayView({
   const risks = useSkipRisks();
   const completedActivities = todayActivities.filter(a => a.status === 'completed').length;
   const completedHabits = dailyHabits.filter(h => h.completedToday).length;
-  const completedTasksToday = tasks.filter(t => t.status === 'completed' && t.completedAt?.startsWith(today)).length;
+  const completedTasksToday = tasks.filter(t => t.status === 'completed' && !!t.completedAt && toDateKey(new Date(t.completedAt)) === today).length;
 
   const handleSaveReview = async () => {
     setReviewSaving(true);
